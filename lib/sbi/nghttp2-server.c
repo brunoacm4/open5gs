@@ -522,6 +522,11 @@ static void server_stop(ogs_sbi_server_t *server)
     if (server->node.sock)
         ogs_sock_destroy(server->node.sock);
 
+    /* Unlike on HTTP/2, nothing closes a local stream that is never answered */
+    if (local_open.server)
+        ogs_info("Local streams never answered: %d",
+                ogs_list_count(&local_open.stream_list));
+
     stream_remove_all(&local_open);
     stream_remove_all(&local_closing);
 

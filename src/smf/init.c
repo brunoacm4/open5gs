@@ -195,8 +195,10 @@ int smf_part_open(void)
 }
 
 /*
- * Inside a box, only what the box's other NFs do not subscribe to already. The
- * PCF allows only the SMF on this service, so the subscription must say SMF.
+ * Inside a box, the AMF part already subscribes to SEPP, nudm_sdm and nudm_uecm.
+ * namf_comm is dropped: the box's AMF is self, and the NRF does not notify a
+ * subscriber about itself. This one stays, and must say SMF, because the PCF
+ * allows only the SMF on this service.
  */
 void smf_part_subscribe(void)
 {

@@ -5,7 +5,8 @@
  *   - private events: by number, each part has its own range;
  *   - SBI requests: by the path of the URI;
  *   - SBI responses and client-wait timers: by the requester of the transaction;
- *   - NRF management (responses and timers): the first part.
+ *   - NRF management (responses and timers): the first part;
+ *   - responses and client-wait timers whose transaction is gone: nobody.
  */
 
 #include "ogs-app.h"
@@ -25,17 +26,25 @@ static const box_part_t *part_of_xact(void *data)
     ogs_sbi_xact_t *xact = NULL;
     int i;
 
-    if (xact_id >= OGS_MIN_POOL_ID && xact_id <= OGS_MAX_POOL_ID)
-        xact = ogs_sbi_xact_find_by_id(xact_id);
+    if (xact_id < OGS_MIN_POOL_ID || xact_id > OGS_MAX_POOL_ID)
+        return &parts[0];
 
-    if (xact) {
-        for (i = 0; i < num_of_parts; i++) {
-            if (parts[i].nf_type == xact->requester_nf_type)
-                return &parts[i];
-        }
+    xact = ogs_sbi_xact_find_by_id(xact_id);
+    if (!xact) {
+        /*
+         * The box drops the event. The NFs only log this case, but the first
+         * part may not know a later part's service, and its state machine would
+         * abort on it (src/amf/amf-sm.c:707).
+         */
+        ogs_error("SBI transaction has already been removed [%d]", xact_id);
+        return NULL;
     }
 
-    /* The transaction is gone: any state machine reports it the same way */
+    for (i = 0; i < num_of_parts; i++) {
+        if (parts[i].nf_type == xact->requester_nf_type)
+            return &parts[i];
+    }
+
     return &parts[0];
 }
 
@@ -93,6 +102,7 @@ static void box_main(void *data)
 
         for ( ;; ) {
             ogs_event_t *e = NULL;
+            const box_part_t *part = NULL;
 
             rv = ogs_queue_trypop(ogs_app()->queue, (void**)&e);
             ogs_assert(rv != OGS_ERROR);
@@ -104,7 +114,11 @@ static void box_main(void *data)
                 break;
 
             ogs_assert(e);
-            part_of_event(e)->dispatch(e);
+            part = part_of_event(e);
+            if (part)
+                part->dispatch(e);
+            else if (e->id == OGS_EVENT_SBI_CLIENT)
+                ogs_sbi_response_free(e->sbi.response);
             ogs_event_free(e);
         }
 
