@@ -44,11 +44,36 @@ example_conf = '''
     transfer-error-case.yaml
 '''.split()
 
+# PANIC: with the boxes built, the configs of the suites that start the AMF+SMF box are generated as the product runs
+# it, without SCP and with box.sbi_in_process (notes/adr/0006, box-test-config.py)
+box_test_conf = get_option('box') ? '''
+    sample.yaml
+    vonr.yaml
+    slice.yaml
+    transfer.yaml
+    transfer-error-case.yaml
+    310014.yaml
+'''.split() : []
+
 foreach file : example_conf
-    gen = configure_file(
-            input : file + '.in',
-            output : file,
-            configuration : conf_data)
+    if box_test_conf.contains(file)
+        stock = configure_file(
+                input : file + '.in',
+                output : file + '.stock',
+                configuration : conf_data)
+        gen = configure_file(
+                input : stock,
+                output : file,
+                command : [python3,
+                        join_paths(meson.current_source_dir(),
+                                'box-test-config.py'),
+                        '@INPUT@', '@OUTPUT@'])
+    else
+        gen = configure_file(
+                input : file + '.in',
+                output : file,
+                configuration : conf_data)
+    endif
 endforeach
 
 subdir('open5gs')

@@ -18,6 +18,9 @@
 
 libtestapp_inc = include_directories('.')
 
+# PANIC: with the boxes built, the 5GC test apps start the AMF+SMF box (notes/adr/0006)
+libtest_box_args = get_option('box') ? ['-DOGS_TEST_BOX'] : []
+
 libtestepc_cc_args = '-DDEFAULT_CONFIG_FILENAME="@0@/configs/sample.yaml"'.format(open5gs_build_dir)
 
 libtestepc_sources = files('''
@@ -54,7 +57,7 @@ libtest5gc_sources = files('''
 
 libtest5gc = static_library('test5gc',
     sources : [libtest5gc_sources],
-    c_args : libtest5gc_cc_args,
+    c_args : [libtest5gc_cc_args] + libtest_box_args,
     include_directories : [libtestapp_inc, srcinc],
     dependencies : libtestcommon_dep,
     install : false)
@@ -82,7 +85,7 @@ libtestapp_sources = files('''
 
 libtestapp = static_library('testapp',
     sources : [libtestapp_sources],
-    c_args : libtestapp_cc_args,
+    c_args : [libtestapp_cc_args] + libtest_box_args,
     include_directories : [libtestapp_inc, srcinc],
     dependencies : libtestcommon_dep,
     install : false)

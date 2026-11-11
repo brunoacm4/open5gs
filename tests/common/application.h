@@ -40,6 +40,9 @@ void test_app_run(int argc, const char *const argv[],
 void test_child_terminate(void);
 void test_child_terminate_with_name(char *name, int index);
 ogs_thread_t *test_child_create(const char *name, int index, const char *const argv[]);
+/* PANIC: the binary src/<dir>/open5gs-<binary>d, known to the tests by name */
+ogs_thread_t *test_child_create_from(const char *name, const char *dir,
+        const char *binary, int index, const char *const argv[]);
 
 #ifdef __cplusplus
 }

@@ -69,6 +69,33 @@ static void run_threads(const char *nf_name, int count,
     argv_out[argv_out_idx] = NULL;
 }
 
+#if defined(OGS_TEST_BOX)
+/*
+ * PANIC (notes/adr/0006): the AMF+SMF box runs the SMF and the first AMF.
+ * It is known to the tests as amf 0, so test_child_terminate_with_name()
+ * still finds it. Any further AMF (-k 1, ...) stays a separate AMF.
+ */
+static void run_box(const char *argv_out[], int argv_out_idx)
+{
+    static char index[OGS_MAX_NF_INSTANCES][8];
+    int i;
+
+    amf_threads[0] = test_child_create_from("amf", "box", "amfsmf", 0, argv_out);
+
+    for (i = 1; i < ogs_global_conf()->parameter.amf_count &&
+            i < OGS_MAX_NF_INSTANCES; i++) {
+        ogs_snprintf(index[i], sizeof(index[i]), "%d", i);
+        argv_out[argv_out_idx + 0] = "-k";
+        argv_out[argv_out_idx + 1] = index[i];
+        argv_out[argv_out_idx + 2] = NULL;
+
+        amf_threads[i] = test_child_create("amf", i, argv_out);
+    }
+
+    argv_out[argv_out_idx] = NULL;
+}
+#endif
+
 int app_initialize(const char *const argv[])
 {
     const char *argv_out[OGS_ARG_MAX];
@@ -99,12 +126,18 @@ int app_initialize(const char *const argv[])
     if (ogs_global_conf()->parameter.no_upf == 0)
         run_threads("upf", ogs_global_conf()->parameter.upf_count,
                 argv_out, i, upf_threads);
+#if defined(OGS_TEST_BOX)
+    /* PANIC: the box runs the SMF too (notes/adr/0006) */
+    if (ogs_global_conf()->parameter.no_amf == 0)
+        run_box(argv_out, i);
+#else
     if (ogs_global_conf()->parameter.no_smf == 0)
         run_threads("smf", ogs_global_conf()->parameter.smf_count,
                 argv_out, i, smf_threads);
     if (ogs_global_conf()->parameter.no_amf == 0)
         run_threads("amf", ogs_global_conf()->parameter.amf_count,
                 argv_out, i, amf_threads);
+#endif
     if (ogs_global_conf()->parameter.no_ausf == 0)
         run_threads("ausf", ogs_global_conf()->parameter.ausf_count,
                 argv_out, i, ausf_threads);

@@ -73,15 +73,23 @@ int app_initialize(const char *const argv[])
     if (ogs_global_conf()->parameter.no_sgwu == 0)
         sgwu_thread = test_child_create("sgwu", 0, argv_out);
 
+#if !defined(OGS_TEST_BOX)  /* PANIC: the box runs the SMF (notes/adr/0006) */
     if (ogs_global_conf()->parameter.no_smf == 0)
         smf_thread = test_child_create("smf", 0, argv_out);
+#endif
     if (ogs_global_conf()->parameter.no_sgwc == 0)
         sgwc_thread = test_child_create("sgwc", 0, argv_out);
 
     if (ogs_global_conf()->parameter.no_mme == 0)
         mme_thread = test_child_create("mme", 0, argv_out);
+#if defined(OGS_TEST_BOX)
+    /* PANIC: the AMF+SMF box, known to the tests as amf 0 (notes/adr/0006) */
+    if (ogs_global_conf()->parameter.no_amf == 0)
+        amf_thread = test_child_create_from("amf", "box", "amfsmf", 0, argv_out);
+#else
     if (ogs_global_conf()->parameter.no_amf == 0)
         amf_thread = test_child_create("amf", 0, argv_out);
+#endif
 
     if (ogs_global_conf()->parameter.no_ausf == 0)
         ausf_thread = test_child_create("ausf", 0, argv_out);

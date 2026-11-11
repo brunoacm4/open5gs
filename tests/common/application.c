@@ -125,6 +125,12 @@ static void child_main(void *data)
 
 ogs_thread_t *test_child_create(const char *name, int index, const char *const argv[])
 {
+    return test_child_create_from(name, name, name, index, argv);
+}
+
+ogs_thread_t *test_child_create_from(const char *name, const char *dir,
+        const char *binary, int index, const char *const argv[])
+{
     ogs_thread_t *child = NULL;
     thread_data_t thread_data;
 
@@ -143,7 +149,7 @@ ogs_thread_t *test_child_create(const char *name, int index, const char *const a
     /* buildroot/src/mme/open5gs-mmed */
     ogs_snprintf(command, sizeof command, "%s%s%s%sd",
             MESON_BUILD_ROOT OGS_DIR_SEPARATOR_S "src" OGS_DIR_SEPARATOR_S,
-            name, OGS_DIR_SEPARATOR_S "open5gs-", name);
+            dir, OGS_DIR_SEPARATOR_S "open5gs-", binary);
     commandLine[0] = command;
 
     thread_data.commandLine = commandLine;
