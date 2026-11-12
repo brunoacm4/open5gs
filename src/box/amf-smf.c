@@ -115,6 +115,8 @@ int app_initialize(const char *const argv[])
     rv = ogs_metrics_context_parse_config("amf");
     if (rv != OGS_OK) return rv;
 
+    box_warn_ignored_keys("smf");
+
     /* Before its config: smf.info goes to this instance, not to self */
     smf_part_instance_add();
 

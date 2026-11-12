@@ -31,6 +31,9 @@ typedef struct box_part_s {
 int box_start(const box_part_t *parts, int num_of_parts);
 void box_stop(void);
 
+/* Warns about the keys under section that only the first part's section sets */
+void box_warn_ignored_keys(const char *section);
+
 #ifdef __cplusplus
 }
 #endif

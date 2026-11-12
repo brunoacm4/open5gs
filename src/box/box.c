@@ -132,6 +132,44 @@ done:
         ogs_fsm_fini(&fsms[i], 0);
 }
 
+/*
+ * The libraries (SBI, metrics) read their keys only under the first part's
+ * section. Under a later part's, the NF's own parser skips them without a word
+ * (e.g. src/smf/context.c:1035-1048), so they would silently do nothing
+ * (notes/core/revisao-codigo.md item 18).
+ */
+void box_warn_ignored_keys(const char *section)
+{
+    static const char *const library_keys[] = {
+        "default", "sbi", "nrf", "scp", "service_name", "discovery", "metrics",
+    };
+    yaml_document_t *document = ogs_app()->document;
+    ogs_yaml_iter_t root_iter, section_iter;
+    size_t i;
+
+    ogs_assert(section);
+    ogs_assert(document);
+
+    ogs_yaml_iter_init(&root_iter, document);
+    while (ogs_yaml_iter_next(&root_iter)) {
+        const char *root_key = ogs_yaml_iter_key(&root_iter);
+        ogs_assert(root_key);
+        if (strcmp(root_key, section))
+            continue;
+
+        ogs_yaml_iter_recurse(&root_iter, &section_iter);
+        while (ogs_yaml_iter_next(&section_iter)) {
+            const char *key = ogs_yaml_iter_key(&section_iter);
+            ogs_assert(key);
+            for (i = 0; i < OGS_ARRAY_SIZE(library_keys); i++) {
+                if (!strcmp(key, library_keys[i]))
+                    ogs_warn("`%s.%s` is ignored in a box: set it under the "
+                            "first part's section", section, key);
+            }
+        }
+    }
+}
+
 int box_start(const box_part_t *table, int num)
 {
     int i;
