@@ -22,11 +22,10 @@ extern int __box_log_domain;
 typedef struct box_part_s {
     OpenAPI_nf_type_e nf_type;  /* requester type of its SBI transactions */
     const char *uri_prefix;     /* SBI requests with this path prefix are its */
-    int (*event_base)(void);    /* its private events: base < id < top */
-    int (*event_top)(void);
-    void (*fsm_init)(void);
-    void (*fsm_fini)(void);
-    void (*dispatch)(void *e);
+    int event_base;             /* its private events: base < id < top */
+    int event_top;
+    void *state_initial;        /* its state machine, as for ogs_fsm_init() */
+    void *state_final;
 } box_part_t;
 
 int box_start(const box_part_t *parts, int num_of_parts);

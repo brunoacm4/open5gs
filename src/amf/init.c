@@ -59,7 +59,7 @@ int amf_initialize(void)
     if (rv != OGS_OK) return rv;
 
     /* PANIC: contexto persistente (fase 1b) no MongoDB de db_uri */
-    if (amf_part_uses_db()) {
+    if (amf_self()->persistence.enabled) {
         if (!ogs_app()->db_uri) {
             ogs_error("amf.persistence.enabled needs db_uri");
             return OGS_ERROR;
@@ -84,21 +84,6 @@ int amf_initialize(void)
     return OGS_OK;
 }
 
-void amf_part_metrics_init(void)
-{
-    amf_metrics_specs_init();
-}
-
-void amf_part_metrics_final(void)
-{
-    amf_metrics_specs_final();
-}
-
-void amf_part_context_init(void)
-{
-    amf_context_init();
-}
-
 int amf_part_config(void)
 {
     int rv;
@@ -107,11 +92,6 @@ int amf_part_config(void)
     if (rv != OGS_OK) return rv;
 
     return amf_context_nf_info();
-}
-
-bool amf_part_uses_db(void)
-{
-    return amf_self()->persistence.enabled;
 }
 
 int amf_part_restore(void)
@@ -135,49 +115,10 @@ int amf_part_open(void)
     return ngap_open();
 }
 
-void amf_part_stop(void)
-{
-    /* PANIC: contexto persistente. O encerramento remove os contextos da RAM,
-     * mas não os desregista: não mexer na base de dados daqui em diante */
-    amf_persistence_stop();
-}
-
 void amf_part_close(void)
 {
     ngap_close();
     amf_sbi_close();
-}
-
-void amf_part_final(void)
-{
-    amf_context_final();
-}
-
-int amf_part_event_base(void)
-{
-    return AMF_EVENT_BASE;
-}
-
-int amf_part_event_top(void)
-{
-    return MAX_NUM_OF_AMF_EVENT;
-}
-
-static ogs_fsm_t part_sm;
-
-void amf_part_fsm_init(void)
-{
-    ogs_fsm_init(&part_sm, amf_state_initial, amf_state_final, 0);
-}
-
-void amf_part_fsm_fini(void)
-{
-    ogs_fsm_fini(&part_sm, 0);
-}
-
-void amf_part_dispatch(void *e)
-{
-    ogs_fsm_dispatch(&part_sm, e);
 }
 
 static ogs_timer_t *t_termination_holding = NULL;
@@ -208,7 +149,9 @@ void amf_terminate(void)
 {
     if (!initialized) return;
 
-    amf_part_stop();
+    /* PANIC: persistent context. Shutdown removes the contexts from RAM but
+     * does not deregister them: leave the database alone from here on */
+    amf_persistence_stop();
 
     /* Daemon terminating */
     event_termination();
@@ -219,10 +162,10 @@ void amf_terminate(void)
 
     ogs_metrics_context_close(ogs_metrics_self());
 
-    if (amf_part_uses_db())
+    if (amf_self()->persistence.enabled)
         ogs_dbi_final();
 
-    amf_part_final();
+    amf_context_final();
     ogs_sbi_context_final();
 
     amf_metrics_final();

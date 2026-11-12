@@ -11,7 +11,8 @@ amfsmf_sources = files('''
 executable('open5gs-amfsmfd',
     sources : amfsmf_sources,
     c_args : '-DDEFAULT_CONFIG_FILENAME="@0@/amfsmf.yaml"'.format(open5gs_sysconfdir),
-    include_directories : srcinc,
+    # ../smf for the generated smf-config.h, which the SMF's context.h includes
+    include_directories : [srcinc, include_directories('../smf')],
     dependencies : [libamf_dep, libsmf_dep],
     install_rpath : libdir,
     install : true)

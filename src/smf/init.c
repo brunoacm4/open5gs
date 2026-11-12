@@ -63,7 +63,7 @@ int smf_initialize(void)
     if (rv != OGS_OK) return rv;
 
     /* PANIC: persistent context (phase 1b) in the MongoDB of db_uri */
-    if (smf_part_uses_db()) {
+    if (smf_self()->persistence.enabled) {
         if (!ogs_app()->db_uri) {
             ogs_error("smf.persistence.enabled needs db_uri");
             return OGS_ERROR;
@@ -74,7 +74,9 @@ int smf_initialize(void)
 
     ogs_metrics_context_open(ogs_metrics_self());
 
-    rv = smf_part_restore();
+    /* PANIC: persistent context. Rebuild the sessions before the PFCP
+     * association (their N4 sessions are re-created when it comes up) */
+    rv = smf_persistence_restore();
     if (rv != OGS_OK) return rv;
 
     rv = smf_part_open();
@@ -86,21 +88,12 @@ int smf_initialize(void)
     thread = ogs_thread_create(smf_main, NULL);
     if (!thread) return OGS_ERROR;
 
-    smf_part_register_eps();
+    /* dumper /pdu-info */
+    ogs_metrics_register_custom_ep(smf_dump_pdu_info, "/pdu-info");
 
     initialized = 1;
 
     return OGS_OK;
-}
-
-void smf_part_metrics_init(void)
-{
-    smf_metrics_specs_init();
-}
-
-void smf_part_metrics_final(void)
-{
-    smf_metrics_specs_final();
 }
 
 int smf_part_context_init(void)
@@ -160,24 +153,6 @@ int smf_part_config(void)
     return ogs_pfcp_ue_pool_generate();
 }
 
-bool smf_part_uses_db(void)
-{
-    return smf_self()->persistence.enabled;
-}
-
-int smf_part_restore(void)
-{
-    /* PANIC: persistent context. Rebuild the sessions before the PFCP
-     * association (their N4 sessions are re-created when it comes up) */
-    return smf_persistence_restore();
-}
-
-void smf_part_register_eps(void)
-{
-    /* dumper /pdu-info */
-    ogs_metrics_register_custom_ep(smf_dump_pdu_info, "/pdu-info");
-}
-
 int smf_part_open(void)
 {
     int rv;
@@ -210,13 +185,6 @@ void smf_part_subscribe(void)
     subscription_spec->requester_nf_type = OpenAPI_nf_type_SMF;
 }
 
-void smf_part_stop(void)
-{
-    /* PANIC: persistent context. Shutdown removes the sessions from RAM but
-     * does not release them: leave the database alone from here on */
-    smf_persistence_stop();
-}
-
 void smf_part_close(void)
 {
     smf_gtp_close();
@@ -234,33 +202,6 @@ void smf_part_final(void)
 
     ogs_pfcp_xact_final();
     ogs_gtp_xact_final();
-}
-
-int smf_part_event_base(void)
-{
-    return SMF_EVT_BASE;
-}
-
-int smf_part_event_top(void)
-{
-    return SMF_EVT_TOP;
-}
-
-static ogs_fsm_t part_sm;
-
-void smf_part_fsm_init(void)
-{
-    ogs_fsm_init(&part_sm, smf_state_initial, smf_state_final, 0);
-}
-
-void smf_part_fsm_fini(void)
-{
-    ogs_fsm_fini(&part_sm, 0);
-}
-
-void smf_part_dispatch(void *e)
-{
-    ogs_fsm_dispatch(&part_sm, e);
 }
 
 static ogs_timer_t *t_termination_holding = NULL;
@@ -291,7 +232,9 @@ void smf_terminate(void)
 {
     if (!initialized) return;
 
-    smf_part_stop();
+    /* PANIC: persistent context. Shutdown removes the sessions from RAM but
+     * does not release them: leave the database alone from here on */
+    smf_persistence_stop();
 
     /* Daemon terminating */
     event_termination();
@@ -303,7 +246,7 @@ void smf_terminate(void)
 
     ogs_metrics_context_close(ogs_metrics_self());
 
-    if (smf_part_uses_db())
+    if (smf_self()->persistence.enabled)
         ogs_dbi_final();
 
     smf_part_final();

@@ -16,6 +16,7 @@ int __box_log_domain;
 
 static const box_part_t *parts;
 static int num_of_parts;
+static ogs_fsm_t *fsms;         /* one state machine per part, same order */
 
 static ogs_thread_t *thread;
 static ogs_timer_t *t_termination_holding;
@@ -76,7 +77,7 @@ static const box_part_t *part_of_event(ogs_event_t *e)
 
     default:
         for (i = 0; i < num_of_parts; i++) {
-            if (e->id > parts[i].event_base() && e->id < parts[i].event_top())
+            if (e->id > parts[i].event_base && e->id < parts[i].event_top)
                 return &parts[i];
         }
     }
@@ -91,7 +92,7 @@ static void box_main(void *data)
     int i, rv;
 
     for (i = 0; i < num_of_parts; i++)
-        parts[i].fsm_init();
+        ogs_fsm_init(&fsms[i], parts[i].state_initial, parts[i].state_final, 0);
 
     for ( ;; ) {
         ogs_pollset_poll(ogs_app()->pollset,
@@ -116,7 +117,7 @@ static void box_main(void *data)
             ogs_assert(e);
             part = part_of_event(e);
             if (part)
-                part->dispatch(e);
+                ogs_fsm_dispatch(&fsms[part - parts], e);
             else if (e->id == OGS_EVENT_SBI_CLIENT)
                 ogs_sbi_response_free(e->sbi.response);
             ogs_event_free(e);
@@ -128,7 +129,7 @@ static void box_main(void *data)
 done:
 
     for (i = num_of_parts - 1; i >= 0; i--)
-        parts[i].fsm_fini();
+        ogs_fsm_fini(&fsms[i], 0);
 }
 
 int box_start(const box_part_t *table, int num)
@@ -143,7 +144,10 @@ int box_start(const box_part_t *table, int num)
 
     /* The ranges are the only thing that tells private events apart */
     for (i = 1; i < num_of_parts; i++)
-        ogs_assert(parts[i - 1].event_top() <= parts[i].event_base());
+        ogs_assert(parts[i - 1].event_top <= parts[i].event_base);
+
+    fsms = ogs_calloc(num_of_parts, sizeof(*fsms));
+    ogs_assert(fsms);
 
     thread = ogs_thread_create(box_main, NULL);
     if (!thread) return OGS_ERROR;
@@ -173,4 +177,7 @@ void box_stop(void)
 
     ogs_thread_destroy(thread);
     ogs_timer_delete(t_termination_holding);
+
+    ogs_free(fsms);
+    fsms = NULL;
 }
