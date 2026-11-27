@@ -135,6 +135,19 @@ void ogs_sbi_nf_fsm_init(ogs_sbi_nf_instance_t *nf_instance)
 
     ogs_assert(nf_instance);
 
+    /*
+     * PANIC: with neither an NRF nor an SCP client (global.parameter.no_nrf,
+     * notes/adr/0007) there is nothing to register with; the state machine
+     * would abort in ogs_sbi_send_request_to_nrf(). Left unstarted, it is safe
+     * to finalise. With an SCP, registration still goes through the SCP.
+     */
+    if (NF_INSTANCE_TYPE_IS_NRF(nf_instance) &&
+            !NF_INSTANCE_CLIENT(nf_instance) &&
+            !NF_INSTANCE_CLIENT(ogs_sbi_self()->scp_instance)) {
+        ogs_info("No NRF client: no NF registration");
+        return;
+    }
+
     memset(&e, 0, sizeof(e));
     e.sbi.data = nf_instance;
 

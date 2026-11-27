@@ -165,6 +165,11 @@ static int ogs_sbi_context_validation(
             } else {
                 if (NF_INSTANCE_CLIENT(self.nrf_instance) ||
                     NF_INSTANCE_CLIENT(self.scp_instance)) {
+                } else if (ogs_global_conf()->parameter.no_nrf) {
+                    /*
+                     * PANIC: no NRF on purpose (notes/adr/0007). The NF finds
+                     * its peers in sbi.client.peers, or needs none.
+                     */
                 } else {
                     ogs_error("[%d] DELEGATED_AUTO - "
                             "Both NRF and %s are unavailable",
@@ -501,6 +506,12 @@ int ogs_sbi_context_parse_config(
 
                                     } while (ogs_yaml_iter_type(&scp_array) ==
                                             YAML_SEQUENCE_NODE);
+                                }
+                                /* PANIC: static peers (notes/adr/0008) */
+                                else if (!strcmp(client_key, "peers")) {
+                                    rv = ogs_sbi_context_parse_peers_config(
+                                            &client_iter);
+                                    if (rv != OGS_OK) return rv;
                                 }
                                 /* Parse delegated section */
                                 else if (!strcmp(client_key, "delegated")) {

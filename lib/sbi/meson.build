@@ -34,6 +34,7 @@ libsbi_sources = files('''
 
     client.c
     context.c
+    peers.c
 
     nnrf-build.c
     nnrf-handler.c

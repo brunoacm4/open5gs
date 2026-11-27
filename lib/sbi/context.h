@@ -516,6 +516,8 @@ int ogs_sbi_context_parse_server_config(
         ogs_yaml_iter_t *parent, const char *interface);
 ogs_sbi_client_t *ogs_sbi_context_parse_client_config(
         ogs_yaml_iter_t *iter);
+/* PANIC: sbi.client.peers, static peers instead of the NRF (peers.c) */
+int ogs_sbi_context_parse_peers_config(ogs_yaml_iter_t *parent);
 
 bool ogs_sbi_nf_service_is_available(const OpenAPI_service_name_e name);
 
