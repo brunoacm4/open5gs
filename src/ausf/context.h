@@ -96,7 +96,8 @@ ausf_ue_t *ausf_ue_find_by_suci_or_supi(char *suci_or_supi);
 ausf_ue_t *ausf_ue_find_by_ctx_id(char *ctx_id);
 ausf_ue_t *ausf_ue_find_by_id(ogs_pool_id_t id);
 
-int get_ue_load(void);
+/* PANIC: prefixed, because the AUSF and the UDM share a box (notes/adr/0009) */
+int ausf_get_ue_load(void);
 
 #ifdef __cplusplus
 }

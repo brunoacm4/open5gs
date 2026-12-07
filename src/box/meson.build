@@ -16,3 +16,20 @@ executable('open5gs-amfsmfd',
     dependencies : [libamf_dep, libsmf_dep],
     install_rpath : libdir,
     install : true)
+
+# The UDM, the AUSF and the UDR in one process (notes/adr/0009)
+udmausfudr_sources = files('''
+    box.h
+    box.c
+
+    udm-ausf-udr.c
+    ../main.c
+'''.split())
+
+executable('open5gs-udmausfudrd',
+    sources : udmausfudr_sources,
+    c_args : '-DDEFAULT_CONFIG_FILENAME="@0@/udmausfudr.yaml"'.format(open5gs_sysconfdir),
+    include_directories : srcinc,
+    dependencies : [libudm_dep, libausf_dep, libudr_dep],
+    install_rpath : libdir,
+    install : true)

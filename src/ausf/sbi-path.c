@@ -104,6 +104,9 @@ int ausf_sbi_discover_and_send(
         return OGS_ERROR;
     }
 
+    /* PANIC: in a box, self may be another NF type */
+    xact->requester_nf_type = OpenAPI_nf_type_AUSF;
+
     xact->assoc_stream_id = ogs_sbi_id_from_stream(stream);
     ogs_assert(xact->assoc_stream_id >= OGS_MIN_POOL_ID &&
             xact->assoc_stream_id <= OGS_MAX_POOL_ID);

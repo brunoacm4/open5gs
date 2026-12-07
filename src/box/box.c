@@ -170,6 +170,93 @@ void box_warn_ignored_keys(const char *section)
     }
 }
 
+bool box_sbi_in_process(void)
+{
+    yaml_document_t *document = ogs_app()->document;
+    ogs_yaml_iter_t root_iter, box_iter;
+    bool enabled = false;
+
+    ogs_assert(document);
+
+    ogs_yaml_iter_init(&root_iter, document);
+    while (ogs_yaml_iter_next(&root_iter)) {
+        const char *root_key = ogs_yaml_iter_key(&root_iter);
+        ogs_assert(root_key);
+        if (strcmp(root_key, "box"))
+            continue;
+
+        ogs_yaml_iter_recurse(&root_iter, &box_iter);
+        while (ogs_yaml_iter_next(&box_iter)) {
+            const char *box_key = ogs_yaml_iter_key(&box_iter);
+            ogs_assert(box_key);
+            if (!strcmp(box_key, "sbi_in_process"))
+                enabled = ogs_yaml_iter_bool(&box_iter);
+            else
+                ogs_warn("unknown key `%s`", box_key);
+        }
+    }
+
+    return enabled;
+}
+
+void box_self_client(void)
+{
+    ogs_sbi_client_t *client = NULL;
+
+    /* Any instance at this address, a static peer too, shares this client */
+    ogs_sbi_client_associate(ogs_sbi_self()->nf_instance);
+
+    if (box_sbi_in_process()) {
+        client = NF_INSTANCE_CLIENT(ogs_sbi_self()->nf_instance);
+        ogs_assert(client);
+        client->in_process = true;
+        ogs_info("SBI between the parts: in-process");
+    }
+}
+
+/*
+ * A peer of a part's type must be the box itself, so it must share self's
+ * client: then box.sbi_in_process keeps its requests in the process. A peer at
+ * another address, or at the box's own address under another name, would work
+ * over HTTP/2 and nothing would show it (notes/adr/0009, decision 2).
+ */
+static bool peers_are_the_box(void)
+{
+    ogs_sbi_nf_instance_t *self = ogs_sbi_self()->nf_instance;
+    ogs_sbi_nf_instance_t *nf_instance = NULL;
+    ogs_sbi_nf_service_t *nf_service = NULL;
+    void *client = NF_INSTANCE_CLIENT(self);
+    bool ok = true;
+    int i;
+
+    ogs_list_for_each(&ogs_sbi_self()->nf_instance_list, nf_instance) {
+        if (nf_instance == self) continue;
+
+        for (i = 0; i < num_of_parts; i++)
+            if (nf_instance->nf_type == parts[i].nf_type) break;
+        if (i == num_of_parts) continue;
+
+        if (!client || NF_INSTANCE_CLIENT(nf_instance) != client) {
+            ogs_error("[%s] Peer [%s] is not the box itself",
+                    OpenAPI_nf_type_ToString(nf_instance->nf_type),
+                    nf_instance->id);
+            ok = false;
+            continue;
+        }
+        ogs_list_for_each(&nf_instance->nf_service_list, nf_service) {
+            if (nf_service->client != client) {
+                ogs_error("[%s] Peer [%s]: service [%s] is not the box itself",
+                        OpenAPI_nf_type_ToString(nf_instance->nf_type),
+                        nf_instance->id,
+                        OpenAPI_service_name_ToString(nf_service->name));
+                ok = false;
+            }
+        }
+    }
+
+    return ok;
+}
+
 int box_start(const box_part_t *table, int num)
 {
     int i;
@@ -179,6 +266,8 @@ int box_start(const box_part_t *table, int num)
 
     parts = table;
     num_of_parts = num;
+
+    if (!peers_are_the_box()) return OGS_ERROR;
 
     /* The ranges are the only thing that tells private events apart */
     for (i = 1; i < num_of_parts; i++)

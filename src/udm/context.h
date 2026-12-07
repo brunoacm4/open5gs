@@ -127,7 +127,8 @@ void udm_sdm_subscription_remove(udm_sdm_subscription_t *subscription);
 void udm_sdm_subscription_remove_all(udm_ue_t *udm_ue);
 udm_sdm_subscription_t *udm_sdm_subscription_find_by_id(char *id);
 
-int get_ue_load(void);
+/* PANIC: prefixed, because the AUSF and the UDM share a box (notes/adr/0009) */
+int udm_get_ue_load(void);
 
 #ifdef __cplusplus
 }

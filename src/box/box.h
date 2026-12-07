@@ -28,11 +28,23 @@ typedef struct box_part_s {
     void *state_final;
 } box_part_t;
 
+/* After box_self_client(). Refuses a peer of a part's type that is not the box
+ * itself (notes/adr/0009, decision 2) */
 int box_start(const box_part_t *parts, int num_of_parts);
 void box_stop(void);
 
 /* Warns about the keys under section that only the first part's section sets */
 void box_warn_ignored_keys(const char *section);
+
+/* box.sbi_in_process in the YAML: technique T2 instead of T1 (notes/adr/0004) */
+bool box_sbi_in_process(void);
+
+/*
+ * Gives self a client, after the SBI open: the parts reach each other at the
+ * box's own address, so through this client. With box.sbi_in_process, it
+ * delivers in-process (technique T2).
+ */
+void box_self_client(void);
 
 #ifdef __cplusplus
 }

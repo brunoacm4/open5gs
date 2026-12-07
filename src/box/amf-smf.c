@@ -54,36 +54,6 @@ static bool uses_db(void)
     return amf_self()->persistence.enabled || smf_self()->persistence.enabled;
 }
 
-/* box.sbi_in_process: technique T2 instead of T1 (notes/adr/0004) */
-static bool sbi_in_process(void)
-{
-    yaml_document_t *document = ogs_app()->document;
-    ogs_yaml_iter_t root_iter, box_iter;
-    bool enabled = false;
-
-    ogs_assert(document);
-
-    ogs_yaml_iter_init(&root_iter, document);
-    while (ogs_yaml_iter_next(&root_iter)) {
-        const char *root_key = ogs_yaml_iter_key(&root_iter);
-        ogs_assert(root_key);
-        if (strcmp(root_key, "box"))
-            continue;
-
-        ogs_yaml_iter_recurse(&root_iter, &box_iter);
-        while (ogs_yaml_iter_next(&box_iter)) {
-            const char *box_key = ogs_yaml_iter_key(&box_iter);
-            ogs_assert(box_key);
-            if (!strcmp(box_key, "sbi_in_process"))
-                enabled = ogs_yaml_iter_bool(&box_iter);
-            else
-                ogs_warn("unknown key `%s`", box_key);
-        }
-    }
-
-    return enabled;
-}
-
 int app_initialize(const char *const argv[])
 {
     int rv;
@@ -154,17 +124,9 @@ int app_initialize(const char *const argv[])
     rv = amf_part_open();
     if (rv != OGS_OK) return rv;
 
-    /* The SMF part reaches the AMF part through self, which has no client */
-    ogs_sbi_client_associate(ogs_sbi_self()->nf_instance);
-
-    /* The local SMF instance has the same address, so the same client */
-    if (sbi_in_process()) {
-        ogs_sbi_client_t *client =
-            NF_INSTANCE_CLIENT(ogs_sbi_self()->nf_instance);
-        ogs_assert(client);
-        client->in_process = true;
-        ogs_info("SBI between the parts: in-process");
-    }
+    /* The SMF part reaches the AMF part through self, which has no client.
+     * The local SMF instance has the same address, so the same client */
+    box_self_client();
 
     smf_part_subscribe();
 

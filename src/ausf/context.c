@@ -235,7 +235,7 @@ ausf_ue_t *ausf_ue_find_by_id(ogs_pool_id_t id)
     return ogs_pool_find_by_id(&ausf_ue_pool, id);
 }
 
-int get_ue_load(void)
+int ausf_get_ue_load(void)
 {
     return (((ogs_pool_size(&ausf_ue_pool) -
             ogs_pool_avail(&ausf_ue_pool)) * 100) /

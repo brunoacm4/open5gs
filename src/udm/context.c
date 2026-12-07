@@ -432,7 +432,7 @@ udm_sdm_subscription_t *udm_sdm_subscription_find_by_id(char *id)
             id, strlen(id));
 }
 
-int get_ue_load(void)
+int udm_get_ue_load(void)
 {
     return (((ogs_pool_size(&udm_ue_pool) -
             ogs_pool_avail(&udm_ue_pool)) * 100) /
