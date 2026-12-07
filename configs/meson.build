@@ -44,8 +44,8 @@ example_conf = '''
     transfer-error-case.yaml
 '''.split()
 
-# PANIC: with the boxes built, the configs of the suites that start the AMF+SMF box are generated as the product runs
-# it, without SCP and with box.sbi_in_process (notes/adr/0006, box-test-config.py)
+# PANIC: with the boxes built, the configs of the suites that start the boxes are generated as the product runs them,
+# without SCP or NRF and with box.sbi_in_process (notes/adr/0006, 0009, box-test-config.py)
 box_test_conf = get_option('box') ? '''
     sample.yaml
     vonr.yaml
@@ -54,6 +54,18 @@ box_test_conf = get_option('box') ? '''
     transfer-error-case.yaml
     310014.yaml
 '''.split() : []
+
+# PANIC: the suites that need the NRF keep it, and so run on the first box only, with the separate AUSF, UDM and UDR
+# (Bruno, 2026-12-07, notes/adr/0009):
+# - vonr: the test's own AF finds the PCF and the BSF through the NRF and turns the NRF client on (tests/af/init.c);
+# - transfer, transfer-error-case: two AMFs; the SMF part of the AMF+SMF box sends to the AMF that serves the session
+#   by its instance id (src/smf/sbi-path.c, the N1N2 message transfer), which can be the second AMF; with no NRF the
+#   box could know it only as a static AMF peer, and the box refuses an AMF peer that is not itself (src/box/box.c).
+box_keep_nrf = '''
+    vonr.yaml
+    transfer.yaml
+    transfer-error-case.yaml
+'''.split()
 
 foreach file : example_conf
     if box_test_conf.contains(file)
@@ -66,8 +78,9 @@ foreach file : example_conf
                 output : file,
                 command : [python3,
                         join_paths(meson.current_source_dir(),
-                                'box-test-config.py'),
-                        '@INPUT@', '@OUTPUT@'])
+                                'box-test-config.py')] +
+                        (box_keep_nrf.contains(file) ? ['--keep-nrf'] : []) +
+                        ['@INPUT@', '@OUTPUT@'])
     else
         gen = configure_file(
                 input : file + '.in',

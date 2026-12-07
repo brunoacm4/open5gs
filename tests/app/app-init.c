@@ -41,6 +41,7 @@ int app_initialize(const char *const argv[])
 {
     const char *argv_out[OGS_ARG_MAX];
     bool user_config = false;
+    bool subscriber_box = false;
     int i = 0;
 
     for (i = 0; argv[i] && i < OGS_ARG_MAX-3; i++) {
@@ -91,9 +92,17 @@ int app_initialize(const char *const argv[])
         amf_thread = test_child_create("amf", 0, argv_out);
 #endif
 
-    if (ogs_global_conf()->parameter.no_ausf == 0)
+#if defined(OGS_TEST_BOX)
+    /* PANIC: with no NRF, the UDM+AUSF+UDR box, as udm 0 (notes/adr/0009) */
+    subscriber_box = ogs_global_conf()->parameter.no_nrf &&
+        ogs_global_conf()->parameter.no_udm == 0;
+    if (subscriber_box)
+        udm_thread = test_child_create_from(
+                "udm", "box", "udmausfudr", 0, argv_out);
+#endif
+    if (!subscriber_box && ogs_global_conf()->parameter.no_ausf == 0)
         ausf_thread = test_child_create("ausf", 0, argv_out);
-    if (ogs_global_conf()->parameter.no_udm == 0)
+    if (!subscriber_box && ogs_global_conf()->parameter.no_udm == 0)
         udm_thread = test_child_create("udm", 0, argv_out);
     if (ogs_global_conf()->parameter.no_pcf == 0)
         pcf_thread = test_child_create("pcf", 0, argv_out);
@@ -101,7 +110,7 @@ int app_initialize(const char *const argv[])
         nssf_thread = test_child_create("nssf", 0, argv_out);
     if (ogs_global_conf()->parameter.no_bsf == 0)
         bsf_thread = test_child_create("bsf", 0, argv_out);
-    if (ogs_global_conf()->parameter.no_udr == 0)
+    if (!subscriber_box && ogs_global_conf()->parameter.no_udr == 0)
         udr_thread = test_child_create("udr", 0, argv_out);
 
     /*

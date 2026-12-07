@@ -100,6 +100,7 @@ int app_initialize(const char *const argv[])
 {
     const char *argv_out[OGS_ARG_MAX];
     bool user_config = false;
+    bool subscriber_box = false;
     int i = 0;
 
     for (i = 0; argv[i] && i < OGS_ARG_MAX-3; i++) {
@@ -138,10 +139,22 @@ int app_initialize(const char *const argv[])
         run_threads("amf", ogs_global_conf()->parameter.amf_count,
                 argv_out, i, amf_threads);
 #endif
-    if (ogs_global_conf()->parameter.no_ausf == 0)
+#if defined(OGS_TEST_BOX)
+    /*
+     * PANIC (notes/adr/0009): with no NRF, the UDM+AUSF+UDR box runs the AUSF,
+     * the UDM and the UDR, known to the tests as udm 0. It runs only with no
+     * NRF, so a box suite that keeps the NRF still starts the three NFs.
+     */
+    subscriber_box = ogs_global_conf()->parameter.no_nrf &&
+        ogs_global_conf()->parameter.no_udm == 0;
+    if (subscriber_box)
+        udm_threads[0] = test_child_create_from(
+                "udm", "box", "udmausfudr", 0, argv_out);
+#endif
+    if (!subscriber_box && ogs_global_conf()->parameter.no_ausf == 0)
         run_threads("ausf", ogs_global_conf()->parameter.ausf_count,
                 argv_out, i, ausf_threads);
-    if (ogs_global_conf()->parameter.no_udm == 0)
+    if (!subscriber_box && ogs_global_conf()->parameter.no_udm == 0)
         run_threads("udm", ogs_global_conf()->parameter.udm_count,
                 argv_out, i, udm_threads);
     if (ogs_global_conf()->parameter.no_pcf == 0)
@@ -153,7 +166,7 @@ int app_initialize(const char *const argv[])
     if (ogs_global_conf()->parameter.no_bsf == 0)
         run_threads("bsf", ogs_global_conf()->parameter.bsf_count,
                 argv_out, i, bsf_threads);
-    if (ogs_global_conf()->parameter.no_udr == 0)
+    if (!subscriber_box && ogs_global_conf()->parameter.no_udr == 0)
         run_threads("udr", ogs_global_conf()->parameter.udr_count,
                 argv_out, i, udr_threads);
 
