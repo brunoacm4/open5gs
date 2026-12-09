@@ -837,10 +837,9 @@ void smf_5gc_n4_handle_session_modification_response(
                 else
                     ogs_error("Stream has already been removed");
             } else {
-                r = smf_sbi_discover_and_send(
-                        OpenAPI_service_name_nudm_uecm, NULL,
+                r = smf_sbi_send_uecm(
                         smf_nudm_uecm_build_registration,
-                        sess, stream, SMF_UECM_STATE_REGISTERED, NULL);
+                        sess, stream, SMF_UECM_STATE_REGISTERED);
                 ogs_expect(r == OGS_OK);
                 ogs_assert(r != OGS_ERROR);
             }

@@ -174,6 +174,15 @@ typedef struct smf_context_s {
         bool enabled;
     } persistence;
 
+    /*
+     * PANIC (notes/adr/0010): set by the AMF+SMF box from
+     * box.no_udm_registration. The SMF neither registers with the UDM
+     * (Nudm_UECM_Registration) nor subscribes to its data changes
+     * (Nudm_SDM_Subscribe): Open5GS's UDM never sends the notifications they
+     * are for.
+     */
+    bool no_udm_registration;
+
     /* PANIC: the SMF's own NF instance inside a box; NULL means self */
     ogs_sbi_nf_instance_t *nf_instance;
 

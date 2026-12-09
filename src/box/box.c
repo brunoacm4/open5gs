@@ -170,12 +170,21 @@ void box_warn_ignored_keys(const char *section)
     }
 }
 
-bool box_sbi_in_process(void)
+/*
+ * The value of box.<name> in the YAML, false when absent. Only
+ * box_sbi_in_process(), which every box calls once, warns about unknown keys.
+ */
+static bool box_flag(const char *name, bool warn_unknown)
 {
+    static const char *const box_keys[] = {
+        "sbi_in_process", "no_udm_registration",
+    };
     yaml_document_t *document = ogs_app()->document;
     ogs_yaml_iter_t root_iter, box_iter;
-    bool enabled = false;
+    bool enabled = false, known;
+    size_t i;
 
+    ogs_assert(name);
     ogs_assert(document);
 
     ogs_yaml_iter_init(&root_iter, document);
@@ -189,14 +198,28 @@ bool box_sbi_in_process(void)
         while (ogs_yaml_iter_next(&box_iter)) {
             const char *box_key = ogs_yaml_iter_key(&box_iter);
             ogs_assert(box_key);
-            if (!strcmp(box_key, "sbi_in_process"))
+            if (!strcmp(box_key, name))
                 enabled = ogs_yaml_iter_bool(&box_iter);
-            else
+            known = false;
+            for (i = 0; i < OGS_ARRAY_SIZE(box_keys); i++)
+                if (!strcmp(box_key, box_keys[i]))
+                    known = true;
+            if (!known && warn_unknown)
                 ogs_warn("unknown key `%s`", box_key);
         }
     }
 
     return enabled;
+}
+
+bool box_sbi_in_process(void)
+{
+    return box_flag("sbi_in_process", true);
+}
+
+bool box_no_udm_registration(void)
+{
+    return box_flag("no_udm_registration", false);
 }
 
 void box_self_client(void)

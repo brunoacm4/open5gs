@@ -20,6 +20,31 @@
 #include "nudm-handler.h"
 #include "sbi-path.h"
 
+/*
+ * What follows the SDM subscription's answer, moved here unchanged from
+ * smf_nudm_sdm_handle_subscription(). PANIC (notes/adr/0010): with
+ * no_udm_registration it follows sm-data directly.
+ */
+static void sdm_subscribed(smf_sess_t *sess, ogs_sbi_stream_t *stream)
+{
+    int r;
+
+    /*********************************************************************
+     * If NOT Home-Routed Roaming,
+     * Send HTTP_STATUS_CREATED(/nsmf-pdusession/v1/sm-context) to the AMF
+     *********************************************************************/
+    if (!HOME_ROUTED_ROAMING_IN_HSMF(sess)) {
+        smf_sbi_send_sm_context_created_data(sess, stream);
+        stream = NULL;
+    }
+
+    r = smf_sbi_discover_and_send(
+            OpenAPI_service_name_npcf_smpolicycontrol, NULL,
+            smf_npcf_smpolicycontrol_build_create, sess, stream, 0, NULL);
+    ogs_expect(r == OGS_OK);
+    ogs_assert(r != OGS_ERROR);
+}
+
 bool smf_nudm_sdm_handle_get(smf_sess_t *sess, ogs_sbi_stream_t *stream,
         ogs_sbi_message_t *recvmsg)
 {
@@ -369,6 +394,11 @@ bool smf_nudm_sdm_handle_get(smf_sess_t *sess, ogs_sbi_stream_t *stream,
 
     ogs_assert(cause_value == OGS_PFCP_CAUSE_REQUEST_ACCEPTED);
 
+    /* PANIC (notes/adr/0010): no SDM subscription */
+    if (smf_self()->no_udm_registration) {
+        sdm_subscribed(sess, stream);
+        return true;
+    }
 
     r = smf_sbi_discover_and_send(OpenAPI_service_name_nudm_sdm, NULL,
             smf_nudm_sdm_build_subscription, sess, stream, 0,
@@ -393,7 +423,6 @@ cleanup:
 bool smf_nudm_sdm_handle_subscription(smf_sess_t *sess, ogs_sbi_stream_t *stream,
         ogs_sbi_message_t *recvmsg)
 {
-    int r;
     int rv;
     char *strerror = NULL;
     smf_ue_t *smf_ue;
@@ -473,21 +502,7 @@ bool smf_nudm_sdm_handle_subscription(smf_sess_t *sess, ogs_sbi_stream_t *stream
 
     ogs_sbi_header_free(&header);
 
-
-    /*********************************************************************
-     * If NOT Home-Routed Roaming,
-     * Send HTTP_STATUS_CREATED(/nsmf-pdusession/v1/sm-context) to the AMF
-     *********************************************************************/
-    if (!HOME_ROUTED_ROAMING_IN_HSMF(sess)) {
-        smf_sbi_send_sm_context_created_data(sess, stream);
-        stream = NULL;
-    }
-
-    r = smf_sbi_discover_and_send(
-            OpenAPI_service_name_npcf_smpolicycontrol, NULL,
-            smf_npcf_smpolicycontrol_build_create, sess, stream, 0, NULL);
-    ogs_expect(r == OGS_OK);
-    ogs_assert(r != OGS_ERROR);
+    sdm_subscribed(sess, stream);
 
     return true;
 

@@ -313,8 +313,13 @@ int amf_nudm_sdm_handle_provisioned(
          * caso que numa SNPN com um único AMF não existe.
          *
          * Continua-se diretamente com o que o tratamento da resposta faria.
+         *
+         * PANIC (notes/adr/0010): with no_udm_registration, no SDM
+         * subscription either: the data has been read, on to the AM policy.
          */
-        if (UDM_SDM_SUBSCRIBED(amf_ue)) {
+        if (amf_self()->no_udm_registration)
+            amf_ue->udm_data_read = true;
+        if (UDM_DATA_READ(amf_ue)) {
             r = amf_ue_sbi_discover_and_send(
                     OpenAPI_service_name_npcf_am_policy_control, NULL,
                     amf_npcf_am_policy_control_build_create,
@@ -333,7 +338,10 @@ int amf_nudm_sdm_handle_provisioned(
         break;
 
     CASE(OGS_SBI_RESOURCE_NAME_UE_CONTEXT_IN_SMF_DATA)
-        if (UDM_SDM_SUBSCRIBED(amf_ue)) {
+        /* PANIC (notes/adr/0010): as for smf-select-data above */
+        if (amf_self()->no_udm_registration)
+            amf_ue->udm_data_read = true;
+        if (UDM_DATA_READ(amf_ue)) {
             /* we already have a SDM subscription to UDM; continue without
              * subscribing again */
             r = amf_ue_sbi_discover_and_send(

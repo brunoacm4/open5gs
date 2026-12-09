@@ -54,3 +54,38 @@ void smf_trigger_session_release(smf_sess_t *sess,
         ogs_event_free(e);
     }
 }
+
+/*
+ * PANIC (notes/adr/0010): with no_udm_registration the SMF does not register
+ * with the UDM nor deregister. What the UDM's answer would start runs on the
+ * next turn of the loop, as the answer would: running it here could free the
+ * session under a caller that still uses it (SMF_SESS_CLEAR).
+ */
+void smf_trigger_uecm_skipped(smf_sess_t *sess,
+    ogs_sbi_stream_t *stream, int state)
+{
+    int rv;
+    smf_event_t *e;
+    ogs_pool_id_t sid;
+
+    ogs_assert(sess);
+
+    e = smf_event_new(SMF_EVT_UECM_SKIPPED);
+    ogs_assert(e);
+
+    e->sess_id = sess->id;
+    e->h.sbi.state = state;
+
+    if (stream) {
+        sid = ogs_sbi_id_from_stream(stream);
+        ogs_assert(sid >= OGS_MIN_POOL_ID &&
+                   sid <= OGS_MAX_POOL_ID);
+        e->h.sbi.data = OGS_UINT_TO_POINTER(sid);
+    }
+
+    rv = ogs_queue_push(ogs_app()->queue, e);
+    if (rv != OGS_OK) {
+        ogs_error("ogs_queue_push failed:%d", rv);
+        ogs_event_free(e);
+    }
+}

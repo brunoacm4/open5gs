@@ -20,6 +20,7 @@
 #include "context.h"
 #include "ngap-path.h"
 #include "sbi-path.h"
+#include "local-path.h"
 
 /* PANIC: what the SMF advertises, on self or on its local instance in a box */
 void smf_sbi_build_profile(ogs_sbi_nf_instance_t *nf_instance)
@@ -867,6 +868,28 @@ static int client_notify_cb(
     return OGS_OK;
 }
 
+/*
+ * PANIC (notes/adr/0010): the SMF's registration with the UDM and its
+ * deregistration. With no_udm_registration neither is sent: the SMF has no
+ * registration to undo, and smf_trigger_uecm_skipped() runs what the answer
+ * would start.
+ */
+int smf_sbi_send_uecm(
+        ogs_sbi_request_t *(*build)(smf_sess_t *sess, void *data),
+        smf_sess_t *sess, ogs_sbi_stream_t *stream, int state)
+{
+    ogs_assert(sess);
+    ogs_assert(state);
+
+    if (!smf_self()->no_udm_registration)
+        return smf_sbi_discover_and_send(
+                OpenAPI_service_name_nudm_uecm, NULL, build,
+                sess, stream, state, NULL);
+
+    smf_trigger_uecm_skipped(sess, stream, state);
+    return OGS_OK;
+}
+
 int smf_sbi_cleanup_session(
     smf_sess_t              *sess,
     ogs_sbi_stream_t        *stream,
@@ -905,13 +928,13 @@ int smf_sbi_cleanup_session(
             ogs_expect(r == OGS_OK);
             ogs_assert(r != OGS_ERROR);
         } else {
-            ogs_error("[%s:%d] No UDM Subscription. Forcibly remove SESSION",
-                    smf_ue->supi, sess->psi);
-            r = smf_sbi_discover_and_send(
-                OpenAPI_service_name_nudm_uecm,
-                NULL,
+            /* PANIC (notes/adr/0010): no subscription is expected then */
+            if (!smf_self()->no_udm_registration)
+                ogs_error("[%s:%d] No UDM Subscription. "
+                        "Forcibly remove SESSION", smf_ue->supi, sess->psi);
+            r = smf_sbi_send_uecm(
                 smf_nudm_uecm_build_deregistration,
-                sess, stream, state, NULL);
+                sess, stream, state);
             ogs_expect(r == OGS_OK);
             ogs_assert(r != OGS_ERROR);
         }
@@ -927,24 +950,22 @@ int smf_sbi_cleanup_session(
             ogs_expect(r == OGS_OK);
             ogs_assert(r != OGS_ERROR);
         } else {
-            ogs_error("[%s:%d] No UDM Subscription. Forcibly remove SESSION",
-                    smf_ue->supi, sess->psi);
-            r = smf_sbi_discover_and_send(
-                OpenAPI_service_name_nudm_uecm,
-                NULL,
+            /* PANIC (notes/adr/0010): no subscription is expected then */
+            if (!smf_self()->no_udm_registration)
+                ogs_error("[%s:%d] No UDM Subscription. "
+                        "Forcibly remove SESSION", smf_ue->supi, sess->psi);
+            r = smf_sbi_send_uecm(
                 smf_nudm_uecm_build_deregistration,
-                sess, stream, state, NULL);
+                sess, stream, state);
             ogs_expect(r == OGS_OK);
             ogs_assert(r != OGS_ERROR);
         }
         break;
 
     case SMF_SBI_CLEANUP_MODE_CONTEXT_ONLY:
-        r = smf_sbi_discover_and_send(
-            OpenAPI_service_name_nudm_uecm,
-            NULL,
+        r = smf_sbi_send_uecm(
             smf_nudm_uecm_build_deregistration,
-            sess, stream, state, NULL);
+            sess, stream, state);
         ogs_expect(r == OGS_OK);
         ogs_assert(r != OGS_ERROR);
         break;

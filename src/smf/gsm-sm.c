@@ -867,12 +867,10 @@ void smf_gsm_state_wait_pfcp_establishment(ogs_fsm_t *s, smf_event_t *e)
                     ogs_expect(r == OGS_OK);
                     ogs_assert(r != OGS_ERROR);
                 } else if (HOME_ROUTED_ROAMING_IN_HSMF(sess)) {
-                    r = smf_sbi_discover_and_send(
-                            OpenAPI_service_name_nudm_uecm, NULL,
+                    r = smf_sbi_send_uecm(
                             smf_nudm_uecm_build_registration,
                             sess, stream,
-                            SMF_UECM_STATE_REGISTERED_HR,
-                            NULL);
+                            SMF_UECM_STATE_REGISTERED_HR);
                     ogs_expect(r == OGS_OK);
                     ogs_assert(r != OGS_ERROR);
                 } else {

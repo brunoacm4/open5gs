@@ -40,6 +40,12 @@ void box_warn_ignored_keys(const char *section);
 bool box_sbi_in_process(void);
 
 /*
+ * box.no_udm_registration in the YAML: the AMF+SMF box neither registers with
+ * the UDM nor subscribes to its data changes (notes/adr/0010)
+ */
+bool box_no_udm_registration(void);
+
+/*
  * Gives self a client, after the SBI open: the parts reach each other at the
  * box's own address, so through this client. With box.sbi_in_process, it
  * delivers in-process (technique T2).

@@ -109,6 +109,12 @@ int smf_sbi_discover_and_send(
         ogs_sbi_request_t *(*build)(smf_sess_t *sess, void *data),
         smf_sess_t *sess, ogs_sbi_stream_t *stream, int state, void *data);
 
+/* PANIC (notes/adr/0010): a UECM request to the UDM, unless
+ * no_udm_registration, which runs its follow-up without it */
+int smf_sbi_send_uecm(
+        ogs_sbi_request_t *(*build)(smf_sess_t *sess, void *data),
+        smf_sess_t *sess, ogs_sbi_stream_t *stream, int state);
+
 /**
  * Return true if the PDU session anchor SMF is in the HPLMN
  * (Home-Routed Roaming, HR)

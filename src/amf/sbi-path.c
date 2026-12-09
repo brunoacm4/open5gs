@@ -155,6 +155,88 @@ int amf_ue_sbi_discover_and_send(
     return OGS_OK;
 }
 
+/*
+ * PANIC (notes/adr/0010): the AMF's registration with the UDM, which starts
+ * the reading of the UE's subscription data. With no_udm_registration the AMF
+ * skips it and asks for am-data, as the registration's answer would
+ * (gmm_state_initial_context_setup); for a service request, whose answer
+ * gmm_state_registered only ignores, it sends nothing.
+ */
+int amf_ue_sbi_udm_register(amf_ue_t *amf_ue)
+{
+    ogs_assert(amf_ue);
+
+    if (!amf_self()->no_udm_registration)
+        return amf_ue_sbi_discover_and_send(
+                OpenAPI_service_name_nudm_uecm, NULL,
+                amf_nudm_uecm_build_registration, amf_ue, 0, NULL);
+
+    if (amf_ue->nas.message_type != OGS_NAS_5GS_REGISTRATION_REQUEST)
+        return OGS_OK;
+
+    return amf_ue_sbi_discover_and_send(
+            OpenAPI_service_name_nudm_sdm, NULL,
+            amf_nudm_sdm_build_get, amf_ue, 0,
+            (char *)OGS_SBI_RESOURCE_NAME_AM_DATA);
+}
+
+/*
+ * PANIC (notes/adr/0010): with no_udm_registration a deregistration has no
+ * SDM subscription to delete and no UECM registration to remove. It goes on
+ * as the UECM deregistration's answer would (gmm_state_de_registered,
+ * gmm_state_registered): the authentication result's removal at the AUSF,
+ * whose answer carries the chain on as before; with none, for a deregistration
+ * by the UE the AM policy's deletion or the Deregistration Accept, and for one
+ * by the network the sessions' release and then the AM policy's deletion.
+ */
+int amf_ue_sbi_udm_deregistered(amf_ue_t *amf_ue, int state)
+{
+    int xact_count;
+    amf_nsmf_pdusession_sm_context_param_t param;
+
+    ogs_assert(amf_ue);
+
+    if (CHECK_5G_AKA_CONFIRMATION(amf_ue))
+        return amf_ue_sbi_discover_and_send(
+                OpenAPI_service_name_nausf_auth, NULL,
+                amf_nausf_auth_build_authenticate_delete,
+                amf_ue, state, NULL);
+
+    if (state == AMF_RELEASE_SM_CONTEXT_NO_STATE ||
+        state == AMF_UE_INITIATED_DE_REGISTERED) {
+        if (PCF_AM_POLICY_ASSOCIATED(amf_ue))
+            return amf_ue_sbi_discover_and_send(
+                    OpenAPI_service_name_npcf_am_policy_control, NULL,
+                    amf_npcf_am_policy_control_build_delete,
+                    amf_ue, state, NULL);
+        return nas_5gs_send_de_registration_accept(amf_ue);
+    }
+
+    if (state == AMF_NETWORK_INITIATED_IMPLICIT_DE_REGISTERED ||
+        state == AMF_NETWORK_INITIATED_EXPLICIT_DE_REGISTERED) {
+        xact_count = amf_sess_xact_count(amf_ue);
+
+        memset(&param, 0, sizeof(param));
+        param.ue_location = true;
+        param.ue_timezone = true;
+
+        amf_sbi_send_release_all_sessions(NULL, amf_ue, state, &param);
+
+        if (!AMF_SESSION_RELEASE_PENDING(amf_ue) &&
+            amf_sess_xact_count(amf_ue) == xact_count &&
+            PCF_AM_POLICY_ASSOCIATED(amf_ue))
+            return amf_ue_sbi_discover_and_send(
+                    OpenAPI_service_name_npcf_am_policy_control, NULL,
+                    amf_npcf_am_policy_control_build_delete,
+                    amf_ue, state, NULL);
+        return OGS_OK;
+    }
+
+    ogs_fatal("[%s] Invalid state [%d]", amf_ue->supi, state);
+    ogs_assert_if_reached();
+    return OGS_ERROR;
+}
+
 static void amf_sbi_xact_ctx_free(void *data)
 {
     ogs_free(data);

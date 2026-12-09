@@ -944,11 +944,18 @@ int gmm_handle_deregistration_request(amf_ue_t *amf_ue,
 
     if (!AMF_SESSION_RELEASE_PENDING(amf_ue) &&
         amf_sess_xact_count(amf_ue) == xact_count) {
+        /* PANIC (notes/adr/0010): the data is read again at the next
+         * registration, as when the subscription is deleted */
+        amf_ue->udm_data_read = false;
         if (UDM_SDM_SUBSCRIBED(amf_ue)) {
             r = amf_ue_sbi_discover_and_send(
                     OpenAPI_service_name_nudm_sdm, NULL,
                     amf_nudm_sdm_build_subscription_delete,
                     amf_ue, state, NULL);
+            ogs_expect(r == OGS_OK);
+            ogs_assert(r != OGS_ERROR);
+        } else if (amf_self()->no_udm_registration) {
+            r = amf_ue_sbi_udm_deregistered(amf_ue, state);
             ogs_expect(r == OGS_OK);
             ogs_assert(r != OGS_ERROR);
         } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {

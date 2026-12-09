@@ -49,6 +49,192 @@ void smf_state_final(ogs_fsm_t *s, smf_event_t *e)
     ogs_assert(s);
 }
 
+/*
+ * PANIC (notes/adr/0010): what follows the SMF's registration with the UDM,
+ * or its deregistration, once the UDM has answered; with no_udm_registration
+ * the SMF does not ask and SMF_EVT_UECM_SKIPPED runs it instead. Moved here
+ * unchanged from the nudm-uecm answer below.
+ */
+static void uecm_done(smf_sess_t *sess, ogs_sbi_stream_t *stream, int state)
+{
+    if (state == SMF_UECM_STATE_REGISTERED ||
+        state == SMF_UECM_STATE_REGISTERED_HR)
+        sess->udm_registered = true;
+
+    if (state == SMF_UECM_STATE_REGISTERED) {
+        if (stream)
+            ogs_assert(true ==
+                    ogs_sbi_send_http_status_no_content(stream));
+        else
+            ogs_error("Stream has already been removed");
+
+        smf_metrics_inst_by_slice_add(
+                &sess->serving_plmn_id, &sess->s_nssai,
+                SMF_METR_CTR_SM_PDUSESSIONCREATIONSUCC, 1);
+    } else if (state == SMF_UECM_STATE_REGISTERED_HR) {
+        if (stream)
+            smf_sbi_send_pdu_session_created_data(sess, stream);
+        else
+            ogs_error("Stream has already been removed");
+
+        smf_metrics_inst_by_slice_add(
+                &sess->serving_plmn_id, &sess->s_nssai,
+                SMF_METR_CTR_SM_PDUSESSIONCREATIONSUCC, 1);
+
+/*
+ * Non-roaming/LBO: start network-triggered PDU Session Modification at step 11
+ * after N1N2 transfer (Establishment Accept) and N2/N4 context sync, ensuring
+ * the session is active on UE, RAN, and SMF before applying QoS updates.
+ *
+ * Home-Routed Roaming: trigger PDU Session Modification at step 13
+ * immediately after H-SMF’s CreateSMContext response and H-UPF N4 setup
+ * to apply QoS updates without waiting for V-SMF or RAN setup.
+ */
+        smf_qos_flow_binding(sess);
+
+    } else if (state == SMF_UECM_STATE_DEREG_BY_AMF) {
+/*
+ * Handle deregistration states SMF_UECM_STATE_DEREG_BY_AMF and
+ * SMF_UECM_STATE_DEREG_BY_N1N2: context has been removed by AMF or
+ * by NAS (N1/N2) procedures, respectively.
+ *
+ * In 3GPP TS 23.501, two related flows must be coordinated:
+ *  - PDU Session Release: Figure 4.3.4.2-1, steps 11 to 15
+ *  - PDU Session Establishment: Figure 4.3.2.2.1-1, steps 16a to 16c
+ *
+ * Normally, step 11 (SMContextStatusNotify) informs the AMF that the SM
+ * Context has been released, and SMF would then delete the session state.
+ * However, if the AMF triggers a release while a new establishment is still
+ * underway (the PFCP Modification and NAS Registration in steps 16a–16c),
+ * deleting the context too early causes those procedures to fail.
+ *
+ * To avoid this race, we defer step 11 until after steps 12–15 complete:
+ * subscription termination, policy cleanup, and UDM deregistration. This
+ * delay allows both the old (released) context and the new (establishing)
+ * context to coexist in SMF, so that PFCP and NAS messages can still find
+ * the correct context. Only once all cleanup is done do we invoke the
+ * SMContextStatusNotify and remove the session state.
+ *
+ * This ensures:
+ *  - PFCP Modification (step 16a) still locates its context
+ *  - NAS Registration (steps 16b–16c) can finish successfully
+ *  - The final cleanup (deferred step 11) does not interrupt any in-flight
+ *    procedures
+ *
+ * If you attempt to address this:
+ *
+ * Legacy flow:
+ *   sess = smf_sess_find_by_psi(...);
+ *   if (sess) { smf_sess_remove(sess); }
+ *   sess = smf_sess_add_by_psi(...);
+ *
+ *  - Do not use smf_sess_find_by_psi() to remove old contexts here.
+ *  - Call only smf_sess_add_by_psi() to add the new session.
+ *  - Since PSI duplicates may occur without an explicit release, you must
+ *    design a separate cleanup mechanism (e.g., periodic purge, release
+ *    tracking, or context deduplication) that safely detects and removes
+ *    stale SM Context entries outside of this path.
+ */
+        /* SMF Deregistration */
+        if (stream)
+            ogs_assert(true ==
+                    ogs_sbi_send_http_status_no_content(stream));
+        else
+            ogs_error("Stream has already been removed");
+
+        SMF_SESS_CLEAR(sess);
+    } else if (state == SMF_UECM_STATE_DEREG_BY_N1N2) {
+        ogs_assert(true == smf_sbi_send_sm_context_status_notify(sess));
+        SMF_SESS_CLEAR(sess);
+    } else if (state == SMF_UECM_STATE_DEREG_BY_AMF_HR) {
+    /*
+     * Network-requested PDU Session Release(DUPLICATED)
+     *
+     * 1.  V: OGS_PFCP_MODIFY_HOME_ROUTED_ROAMING|OGS_PFCP_MODIFY_UL_ONLY|
+     *        OGS_PFCP_MODIFY_DEACTIVATE
+     * 2.  V: OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT,
+     * 3.  V: OpenAPI_request_indication_NW_REQ_PDU_SES_REL
+     * 4.  V: smf_nsmf_pdusession_build_hsmf_update_data
+     * 5.  H: smf_nsmf_handle_update_data_in_hsmf
+     * 6.  H: OpenAPI_request_indication_NW_REQ_PDU_SES_REL
+     * 6.  H: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT
+     * 7.  H: ogs_sbi_send_http_status_no_content
+     * 8.  H: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
+     * 9.  H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_AMF_HR
+     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 10. H: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
+     * 11. H*: SMF_SESS_CLEAR(sess)
+     * 12. V: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT
+     * 13. V: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
+     * 14. V: ogs_sbi_send_http_status_no_content
+     * 15. V: OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
+     *
+     * Network-requested PDU Session Release
+     *
+     * 1.  V: smf_nsmf_handle_release_sm_context
+     * 2.  V: OGS_PFCP_MODIFY_HOME_ROUTED_ROAMING|OGS_PFCP_MODIFY_UL_ONLY|
+     *        OGS_PFCP_MODIFY_DEACTIVATE
+     * 3.  V: OGS_PFCP_DELETE_TRIGGER_AMF_RELEASE_SM_CONTEXT
+     * 4.  V: smf_nsmf_pdusession_build_release_data
+     * 5.  H: smf_nsmf_handle_release_data_in_hsmf
+     * 6.  H: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_RELEASE_SM_CONTEXT
+     * 7.  H: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
+     * 8.  H: ogs_sbi_send_http_status_no_content
+     * 9.  H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_AMF_HR
+     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 10. H: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
+     * 11. H*: SMF_SESS_CLEAR(sess)
+     * 12. V: smf_nsmf_handle_release_data_in_hsmf
+     * 13. V: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_RELEASE_SM_CONTEXT
+     * 14. V: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
+     * 15. V: ogs_sbi_send_http_status_no_content
+     * 16. V: OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
+     */
+        SMF_SESS_CLEAR(sess);
+    } else if (state == SMF_UECM_STATE_DEREG_BY_N1N2_HR) {
+    /*
+     * UE-requested PDU Session Release
+     *
+     * 1.  V: OGS_PFCP_MODIFY_HOME_ROUTED_ROAMING|OGS_PFCP_MODIFY_UL_ONLY|
+     *        OGS_PFCP_MODIFY_DEACTIVATE
+     * 2.  V: OGS_PFCP_DELETE_TRIGGER_UE_REQUESTED
+     * 3.  V: OpenAPI_request_indication_UE_REQ_PDU_SES_REL
+     * 4.  V: smf_nsmf_pdusession_build_hsmf_update_data
+     * 5.  H: smf_nsmf_handle_update_data_in_hsmf
+     * 6.  H: OpenAPI_request_indication_UE_REQ_PDU_SES_REL
+     * 6.  H: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_UE_REQUESTED
+     * 7.  H: ogs_sbi_send_http_status_no_content
+     * 8.  H: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
+     * 9.  H: smf_nsmf_pdusession_build_vsmf_update_data
+     * 10. H: OGS_FSM_TRAN(s, smf_gsm_state_wait_5gc_n1_n2_release);
+     * 11. V: smf_nsmf_handle_update_data_in_vsmf
+     * 12. V: OpenAPI_request_indication_UE_REQ_PDU_SES_REL
+     * 13. V: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_UE_REQUESTED
+     * 14. V: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
+     * 15. V: ngap_build_pdu_session_resource_release_command_transfer+
+     *        gsm_build_pdu_session_release_command
+     * 16  V: OGS_FSM_TRAN(&sess->sm, smf_gsm_state_wait_5gc_n1_n2_release)
+     * 17. V: ogs_sbi_send_http_status_no_content(stream)
+     * 18. V: case OpenAPI_n2_sm_info_type_PDU_RES_REL_RSP:
+     *        case OGS_NAS_5GS_PDU_SESSION_RELEASE_COMPLETE:
+     * 19. V: ogs_sbi_send_http_status_no_content(n1_n2_released_stream)
+     * 20. V: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
+     * 21. H: case OGS_EVENT_SBI_CLIENT:
+     * 22. H: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
+     * 23. H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_N1N2_HR
+     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 24. H*: smf_sbi_send_status_notify+SMF_SESS_CLEAR(sess)
+     * 25. V: case OGS_EVENT_SBI_SERVER:
+     * 26. V: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
+     * 27. V: ogs_sbi_send_http_status_no_content+
+     *        smf_sbi_send_sm_context_status_notify
+     * 28. V: OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
+     */
+        ogs_assert(true == smf_sbi_send_status_notify(sess));
+        SMF_SESS_CLEAR(sess);
+    }
+}
+
 void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
 {
     int rv;
@@ -1085,182 +1271,7 @@ void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
                 break;
             }
 
-            if (state == SMF_UECM_STATE_REGISTERED ||
-                state == SMF_UECM_STATE_REGISTERED_HR)
-                sess->udm_registered = true;
-
-            if (state == SMF_UECM_STATE_REGISTERED) {
-                if (stream)
-                    ogs_assert(true ==
-                            ogs_sbi_send_http_status_no_content(stream));
-                else
-                    ogs_error("Stream has already been removed");
-
-                smf_metrics_inst_by_slice_add(
-                        &sess->serving_plmn_id, &sess->s_nssai,
-                        SMF_METR_CTR_SM_PDUSESSIONCREATIONSUCC, 1);
-            } else if (state == SMF_UECM_STATE_REGISTERED_HR) {
-                if (stream)
-                    smf_sbi_send_pdu_session_created_data(sess, stream);
-                else
-                    ogs_error("Stream has already been removed");
-
-                smf_metrics_inst_by_slice_add(
-                        &sess->serving_plmn_id, &sess->s_nssai,
-                        SMF_METR_CTR_SM_PDUSESSIONCREATIONSUCC, 1);
-
-/*
- * Non-roaming/LBO: start network-triggered PDU Session Modification at step 11
- * after N1N2 transfer (Establishment Accept) and N2/N4 context sync, ensuring
- * the session is active on UE, RAN, and SMF before applying QoS updates.
- *
- * Home-Routed Roaming: trigger PDU Session Modification at step 13
- * immediately after H-SMF’s CreateSMContext response and H-UPF N4 setup
- * to apply QoS updates without waiting for V-SMF or RAN setup.
- */
-                smf_qos_flow_binding(sess);
-
-            } else if (state == SMF_UECM_STATE_DEREG_BY_AMF) {
-/*
- * Handle deregistration states SMF_UECM_STATE_DEREG_BY_AMF and
- * SMF_UECM_STATE_DEREG_BY_N1N2: context has been removed by AMF or
- * by NAS (N1/N2) procedures, respectively.
- *
- * In 3GPP TS 23.501, two related flows must be coordinated:
- *  - PDU Session Release: Figure 4.3.4.2-1, steps 11 to 15
- *  - PDU Session Establishment: Figure 4.3.2.2.1-1, steps 16a to 16c
- *
- * Normally, step 11 (SMContextStatusNotify) informs the AMF that the SM
- * Context has been released, and SMF would then delete the session state.
- * However, if the AMF triggers a release while a new establishment is still
- * underway (the PFCP Modification and NAS Registration in steps 16a–16c),
- * deleting the context too early causes those procedures to fail.
- *
- * To avoid this race, we defer step 11 until after steps 12–15 complete:
- * subscription termination, policy cleanup, and UDM deregistration. This
- * delay allows both the old (released) context and the new (establishing)
- * context to coexist in SMF, so that PFCP and NAS messages can still find
- * the correct context. Only once all cleanup is done do we invoke the
- * SMContextStatusNotify and remove the session state.
- *
- * This ensures:
- *  - PFCP Modification (step 16a) still locates its context
- *  - NAS Registration (steps 16b–16c) can finish successfully
- *  - The final cleanup (deferred step 11) does not interrupt any in-flight
- *    procedures
- *
- * If you attempt to address this:
- *
- * Legacy flow:
- *   sess = smf_sess_find_by_psi(...);
- *   if (sess) { smf_sess_remove(sess); }
- *   sess = smf_sess_add_by_psi(...);
- *
- *  - Do not use smf_sess_find_by_psi() to remove old contexts here.
- *  - Call only smf_sess_add_by_psi() to add the new session.
- *  - Since PSI duplicates may occur without an explicit release, you must
- *    design a separate cleanup mechanism (e.g., periodic purge, release
- *    tracking, or context deduplication) that safely detects and removes
- *    stale SM Context entries outside of this path.
- */
-                /* SMF Deregistration */
-                if (stream)
-                    ogs_assert(true ==
-                            ogs_sbi_send_http_status_no_content(stream));
-                else
-                    ogs_error("Stream has already been removed");
-
-                SMF_SESS_CLEAR(sess);
-            } else if (state == SMF_UECM_STATE_DEREG_BY_N1N2) {
-                ogs_assert(true == smf_sbi_send_sm_context_status_notify(sess));
-                SMF_SESS_CLEAR(sess);
-            } else if (state == SMF_UECM_STATE_DEREG_BY_AMF_HR) {
-    /*
-     * Network-requested PDU Session Release(DUPLICATED)
-     *
-     * 1.  V: OGS_PFCP_MODIFY_HOME_ROUTED_ROAMING|OGS_PFCP_MODIFY_UL_ONLY|
-     *        OGS_PFCP_MODIFY_DEACTIVATE
-     * 2.  V: OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT,
-     * 3.  V: OpenAPI_request_indication_NW_REQ_PDU_SES_REL
-     * 4.  V: smf_nsmf_pdusession_build_hsmf_update_data
-     * 5.  H: smf_nsmf_handle_update_data_in_hsmf
-     * 6.  H: OpenAPI_request_indication_NW_REQ_PDU_SES_REL
-     * 6.  H: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT
-     * 7.  H: ogs_sbi_send_http_status_no_content
-     * 8.  H: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
-     * 9.  H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_AMF_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
-     * 10. H: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
-     * 11. H*: SMF_SESS_CLEAR(sess)
-     * 12. V: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT
-     * 13. V: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
-     * 14. V: ogs_sbi_send_http_status_no_content
-     * 15. V: OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
-     *
-     * Network-requested PDU Session Release
-     *
-     * 1.  V: smf_nsmf_handle_release_sm_context
-     * 2.  V: OGS_PFCP_MODIFY_HOME_ROUTED_ROAMING|OGS_PFCP_MODIFY_UL_ONLY|
-     *        OGS_PFCP_MODIFY_DEACTIVATE
-     * 3.  V: OGS_PFCP_DELETE_TRIGGER_AMF_RELEASE_SM_CONTEXT
-     * 4.  V: smf_nsmf_pdusession_build_release_data
-     * 5.  H: smf_nsmf_handle_release_data_in_hsmf
-     * 6.  H: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_RELEASE_SM_CONTEXT
-     * 7.  H: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
-     * 8.  H: ogs_sbi_send_http_status_no_content
-     * 9.  H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_AMF_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
-     * 10. H: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
-     * 11. H*: SMF_SESS_CLEAR(sess)
-     * 12. V: smf_nsmf_handle_release_data_in_hsmf
-     * 13. V: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_RELEASE_SM_CONTEXT
-     * 14. V: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
-     * 15. V: ogs_sbi_send_http_status_no_content
-     * 16. V: OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
-     */
-                SMF_SESS_CLEAR(sess);
-            } else if (state == SMF_UECM_STATE_DEREG_BY_N1N2_HR) {
-    /*
-     * UE-requested PDU Session Release
-     *
-     * 1.  V: OGS_PFCP_MODIFY_HOME_ROUTED_ROAMING|OGS_PFCP_MODIFY_UL_ONLY|
-     *        OGS_PFCP_MODIFY_DEACTIVATE
-     * 2.  V: OGS_PFCP_DELETE_TRIGGER_UE_REQUESTED
-     * 3.  V: OpenAPI_request_indication_UE_REQ_PDU_SES_REL
-     * 4.  V: smf_nsmf_pdusession_build_hsmf_update_data
-     * 5.  H: smf_nsmf_handle_update_data_in_hsmf
-     * 6.  H: OpenAPI_request_indication_UE_REQ_PDU_SES_REL
-     * 6.  H: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_UE_REQUESTED
-     * 7.  H: ogs_sbi_send_http_status_no_content
-     * 8.  H: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
-     * 9.  H: smf_nsmf_pdusession_build_vsmf_update_data
-     * 10. H: OGS_FSM_TRAN(s, smf_gsm_state_wait_5gc_n1_n2_release);
-     * 11. V: smf_nsmf_handle_update_data_in_vsmf
-     * 12. V: OpenAPI_request_indication_UE_REQ_PDU_SES_REL
-     * 13. V: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_UE_REQUESTED
-     * 14. V: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
-     * 15. V: ngap_build_pdu_session_resource_release_command_transfer+
-     *        gsm_build_pdu_session_release_command
-     * 16  V: OGS_FSM_TRAN(&sess->sm, smf_gsm_state_wait_5gc_n1_n2_release)
-     * 17. V: ogs_sbi_send_http_status_no_content(stream)
-     * 18. V: case OpenAPI_n2_sm_info_type_PDU_RES_REL_RSP:
-     *        case OGS_NAS_5GS_PDU_SESSION_RELEASE_COMPLETE:
-     * 19. V: ogs_sbi_send_http_status_no_content(n1_n2_released_stream)
-     * 20. V: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
-     * 21. H: case OGS_EVENT_SBI_CLIENT:
-     * 22. H: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
-     * 23. H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_N1N2_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
-     * 24. H*: smf_sbi_send_status_notify+SMF_SESS_CLEAR(sess)
-     * 25. V: case OGS_EVENT_SBI_SERVER:
-     * 26. V: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
-     * 27. V: ogs_sbi_send_http_status_no_content+
-     *        smf_sbi_send_sm_context_status_notify
-     * 28. V: OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
-     */
-                ogs_assert(true == smf_sbi_send_status_notify(sess));
-                SMF_SESS_CLEAR(sess);
-            }
+            uecm_done(sess, stream, state);
 
             break;
 
@@ -1449,6 +1460,22 @@ void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
         }
 
         ogs_fsm_dispatch(&sess->sm, e);
+        break;
+
+    case SMF_EVT_UECM_SKIPPED:
+        /* PANIC (notes/adr/0010): as if the UDM had answered */
+        sess = smf_sess_find_by_id(e->sess_id);
+        if (!sess) {
+            ogs_error("Session has already been removed");
+            break;
+        }
+
+        stream = NULL;
+        if (e->h.sbi.data)
+            stream = ogs_sbi_stream_find_by_id(
+                    OGS_POINTER_TO_UINT(e->h.sbi.data));
+
+        uecm_done(sess, stream, e->h.sbi.state);
         break;
 
     default:

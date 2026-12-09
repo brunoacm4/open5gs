@@ -96,6 +96,12 @@ int app_initialize(const char *const argv[])
     rv = smf_part_config();
     if (rv != OGS_OK) return rv;
 
+    /* PANIC (notes/adr/0010): the parts read it from their own context */
+    amf_self()->no_udm_registration = smf_self()->no_udm_registration =
+        box_no_udm_registration();
+    if (amf_self()->no_udm_registration)
+        ogs_info("UDM registrations and SDM subscriptions: off");
+
     if (uses_db()) {
         if (!ogs_app()->db_uri) {
             ogs_error("persistence.enabled needs db_uri");

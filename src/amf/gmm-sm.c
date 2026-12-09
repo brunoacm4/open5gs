@@ -251,11 +251,18 @@ void gmm_state_de_registered(ogs_fsm_t *s, amf_event_t *e)
 
             state = AMF_NETWORK_INITIATED_IMPLICIT_DE_REGISTERED;
 
+            /* PANIC (notes/adr/0010): the data is read again at the next
+             * registration, as when the subscription is deleted */
+            amf_ue->udm_data_read = false;
             if (UDM_SDM_SUBSCRIBED(amf_ue)) {
                 r = amf_ue_sbi_discover_and_send(
                         OpenAPI_service_name_nudm_sdm, NULL,
                         amf_nudm_sdm_build_subscription_delete,
                         amf_ue, state, NULL);
+                ogs_expect(r == OGS_OK);
+                ogs_assert(r != OGS_ERROR);
+            } else if (amf_self()->no_udm_registration) {
+                r = amf_ue_sbi_udm_deregistered(amf_ue, state);
                 ogs_expect(r == OGS_OK);
                 ogs_assert(r != OGS_ERROR);
             } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
@@ -1078,11 +1085,18 @@ void gmm_state_registered(ogs_fsm_t *s, amf_event_t *e)
 
             state = AMF_NETWORK_INITIATED_IMPLICIT_DE_REGISTERED;
 
+            /* PANIC (notes/adr/0010): the data is read again at the next
+             * registration, as when the subscription is deleted */
+            amf_ue->udm_data_read = false;
             if (UDM_SDM_SUBSCRIBED(amf_ue)) {
                 r = amf_ue_sbi_discover_and_send(
                         OpenAPI_service_name_nudm_sdm, NULL,
                         amf_nudm_sdm_build_subscription_delete,
                         amf_ue, state, NULL);
+                ogs_expect(r == OGS_OK);
+                ogs_assert(r != OGS_ERROR);
+            } else if (amf_self()->no_udm_registration) {
+                r = amf_ue_sbi_udm_deregistered(amf_ue, state);
                 ogs_expect(r == OGS_OK);
                 ogs_assert(r != OGS_ERROR);
             } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
@@ -1812,11 +1826,8 @@ static void common_register_state(ogs_fsm_t *s, amf_event_t *e,
                     /* PANIC: num contexto restaurado não se recriam a
                      * subscrição no UDM nem a política no PCF (decisão 2 da
                      * fase 1b: só quando forem precisas, no registo inicial) */
-                    if (!UDM_SDM_SUBSCRIBED(amf_ue) && !amf_ue->restored) {
-                        r = amf_ue_sbi_discover_and_send(
-                                OpenAPI_service_name_nudm_uecm, NULL,
-                                amf_nudm_uecm_build_registration,
-                                amf_ue, 0, NULL);
+                    if (!UDM_DATA_READ(amf_ue) && !amf_ue->restored) {
+                        r = amf_ue_sbi_udm_register(amf_ue);
                         ogs_expect(r == OGS_OK);
                         ogs_assert(r != OGS_ERROR);
                         OGS_FSM_TRAN(s, &gmm_state_initial_context_setup);
@@ -2329,6 +2340,22 @@ void gmm_state_authentication(ogs_fsm_t *s, amf_event_t *e)
             SWITCH(sbi_message->h.resource.component[0])
             CASE(OGS_SBI_RESOURCE_NAME_UE_AUTHENTICATIONS)
 
+                /*
+                 * PANIC (notes/adr/0010): the answer to the authentication
+                 * result's removal of a deregistration that a new
+                 * registration overtook; ignored, as security_mode,
+                 * initial_context_setup and exception do. Its 204 would
+                 * otherwise reject the new registration below. Upstream's
+                 * deregistration reaches the AUSF after the UDM; with
+                 * no_udm_registration it is the chain's first request.
+                 */
+                if (sbi_message->h.method &&
+                    strcmp(sbi_message->h.method,
+                        OGS_SBI_HTTP_METHOD_DELETE) == 0) {
+                    ogs_error("[%s] Ignore SBI message", amf_ue->suci);
+                    break;
+                }
+
                 if (sbi_message->res_status != OGS_SBI_HTTP_STATUS_CREATED &&
                     sbi_message->res_status != OGS_SBI_HTTP_STATUS_OK) {
                     if (sbi_message->res_status ==
@@ -2744,9 +2771,7 @@ void gmm_state_security_mode(ogs_fsm_t *s, amf_event_t *e)
             ogs_kdf_nh_gnb(amf_ue->kamf, amf_ue->kgnb, amf_ue->nh);
             amf_ue->nhcc = 1;
 
-            r = amf_ue_sbi_discover_and_send(
-                    OpenAPI_service_name_nudm_uecm, NULL,
-                    amf_nudm_uecm_build_registration, amf_ue, 0, NULL);
+            r = amf_ue_sbi_udm_register(amf_ue);
             ogs_expect(r == OGS_OK);
             ogs_assert(r != OGS_ERROR);
 
@@ -2902,9 +2927,7 @@ void gmm_state_security_mode(ogs_fsm_t *s, amf_event_t *e)
                     ogs_kdf_nh_gnb(amf_ue->kamf, amf_ue->kgnb, amf_ue->nh);
                     amf_ue->nhcc = 1;
 
-                    r = amf_ue_sbi_discover_and_send(
-                            OpenAPI_service_name_nudm_uecm, NULL,
-                            amf_nudm_uecm_build_registration, amf_ue, 0, NULL);
+                    r = amf_ue_sbi_udm_register(amf_ue);
                     ogs_expect(r == OGS_OK);
                     ogs_assert(r != OGS_ERROR);
 
@@ -2935,6 +2958,21 @@ void gmm_state_security_mode(ogs_fsm_t *s, amf_event_t *e)
             END
             break;
 
+        case OpenAPI_service_name_npcf_am_policy_control:
+            /*
+             * PANIC (notes/adr/0010): the answer to the AM policy deletion of
+             * a deregistration that a new registration overtook, as in
+             * gmm_state_initial_context_setup
+             */
+            SWITCH(sbi_message->h.method)
+            CASE(OGS_SBI_HTTP_METHOD_DELETE)
+                ogs_error("[%s] Ignore SBI message", amf_ue->supi);
+                break;
+            DEFAULT
+                ogs_error("Unknown method [%s]", sbi_message->h.method);
+                ogs_assert_if_reached();
+            END
+            break;
         default:
             ogs_error("Invalid service name [%s]", sbi_message->h.service.name);
             ogs_assert_if_reached();
@@ -3213,6 +3251,20 @@ void gmm_state_initial_context_setup(ogs_fsm_t *s, amf_event_t *e)
 
                     if (!amf_ue->next.m_tmsi)
                         OGS_FSM_TRAN(s, &gmm_state_registered);
+                    break;
+
+                CASE(OGS_SBI_HTTP_METHOD_DELETE)
+                    /*
+                     * PANIC (notes/adr/0010): the answer to the AM policy
+                     * deletion of a deregistration that a new registration
+                     * overtook; ignored, as in gmm_state_authentication.
+                     * Upstream's deregistration deletes the SDM subscription
+                     * first, and every state ignores that late answer (issue
+                     * #4209); with no subscription (no_udm_registration, or a
+                     * restored context) the PCF's is the first, and this state
+                     * aborted on it. A new association, if any, replaces it.
+                     */
+                    ogs_error("[%s] Ignore SBI message", amf_ue->supi);
                     break;
 
                 DEFAULT
@@ -3877,6 +3929,20 @@ void gmm_state_exception(ogs_fsm_t *s, amf_event_t *e)
                                 amf_ue->supi, sbi_message->res_status);
                     }
                     ogs_error("[%s] Ignore SBI message", amf_ue->suci);
+                    break;
+
+                CASE(OGS_SBI_HTTP_METHOD_DELETE)
+                    /*
+                     * PANIC (notes/adr/0010): the answer to the AM policy
+                     * deletion of a deregistration that a new registration
+                     * overtook; ignored, as in gmm_state_authentication.
+                     * Upstream's deregistration deletes the SDM subscription
+                     * first, and every state ignores that late answer (issue
+                     * #4209); with no subscription (no_udm_registration, or a
+                     * restored context) the PCF's is the first, and this state
+                     * aborted on it. A new association, if any, replaces it.
+                     */
+                    ogs_error("[%s] Ignore SBI message", amf_ue->supi);
                     break;
 
                 DEFAULT

@@ -176,6 +176,15 @@ typedef struct amf_context_s {
         bool enabled;
     } persistence;
 
+    /*
+     * PANIC (notes/adr/0010): set by the AMF+SMF box from
+     * box.no_udm_registration. The AMF neither registers with the UDM
+     * (Nudm_UECM_Registration) nor subscribes to its data changes
+     * (Nudm_SDM_Subscribe): Open5GS's UDM never sends the notifications they
+     * are for.
+     */
+    bool no_udm_registration;
+
 } amf_context_t;
 
 typedef struct amf_gnb_s {
@@ -757,6 +766,16 @@ struct amf_ue_s {
         char *id;
         ogs_sbi_client_t *client;
     } data_change_subscription;
+
+    /*
+     * PANIC (notes/adr/0010): with no_udm_registration there is no SDM
+     * subscription, so this marks what it marks otherwise: the AMF has read
+     * the UE's subscription data, and a new registration need not read it
+     * again. Cleared where a deregistration would delete the subscription.
+     */
+    bool udm_data_read;
+#define UDM_DATA_READ(__aMF) \
+    (UDM_SDM_SUBSCRIBED(__aMF) || ((__aMF) && (__aMF)->udm_data_read))
 
     struct {
         /*

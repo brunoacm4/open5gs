@@ -1277,6 +1277,9 @@ int amf_nsmf_pdusession_handle_release_sm_context(
                      * 5. UEContextReleaseCommand
                      * 6. UEContextReleaseComplete
                      */
+                    /* PANIC (notes/adr/0010): the data is read again at the next
+                     * registration, as when the subscription is deleted */
+                    amf_ue->udm_data_read = false;
                     if (UDM_SDM_SUBSCRIBED(amf_ue)) {
                         ogs_info("[%s] UDM_SDM_SUCSCRIBED "
                                 "in de_registered",
@@ -1285,6 +1288,10 @@ int amf_nsmf_pdusession_handle_release_sm_context(
                                 OpenAPI_service_name_nudm_sdm, NULL,
                                 amf_nudm_sdm_build_subscription_delete,
                                 amf_ue, state, NULL);
+                        ogs_expect(r == OGS_OK);
+                        ogs_assert(r != OGS_ERROR);
+                    } else if (amf_self()->no_udm_registration) {
+                        r = amf_ue_sbi_udm_deregistered(amf_ue, state);
                         ogs_expect(r == OGS_OK);
                         ogs_assert(r != OGS_ERROR);
                     } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
@@ -1354,11 +1361,18 @@ int amf_nsmf_pdusession_handle_release_sm_context(
                      * 6. UEContextReleaseCommand
                      * 7. UEContextReleaseComplete
                      */
+                    /* PANIC (notes/adr/0010): the data is read again at the next
+                     * registration, as when the subscription is deleted */
+                    amf_ue->udm_data_read = false;
                     if (UDM_SDM_SUBSCRIBED(amf_ue)) {
                         r = amf_ue_sbi_discover_and_send(
                                 OpenAPI_service_name_nudm_sdm, NULL,
                                 amf_nudm_sdm_build_subscription_delete,
                                 amf_ue, state, NULL);
+                        ogs_expect(r == OGS_OK);
+                        ogs_assert(r != OGS_ERROR);
+                    } else if (amf_self()->no_udm_registration) {
+                        r = amf_ue_sbi_udm_deregistered(amf_ue, state);
                         ogs_expect(r == OGS_OK);
                         ogs_assert(r != OGS_ERROR);
                     } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
@@ -1392,11 +1406,18 @@ int amf_nsmf_pdusession_handle_release_sm_context(
                      * 6. UEContextReleaseCommand
                      * 7. UEContextReleaseComplete
                      */
+                    /* PANIC (notes/adr/0010): the data is read again at the next
+                     * registration, as when the subscription is deleted */
+                    amf_ue->udm_data_read = false;
                     if (UDM_SDM_SUBSCRIBED(amf_ue)) {
                         r = amf_ue_sbi_discover_and_send(
                                 OpenAPI_service_name_nudm_sdm, NULL,
                                 amf_nudm_sdm_build_subscription_delete,
                                 amf_ue, state, NULL);
+                        ogs_expect(r == OGS_OK);
+                        ogs_assert(r != OGS_ERROR);
+                    } else if (amf_self()->no_udm_registration) {
+                        r = amf_ue_sbi_udm_deregistered(amf_ue, state);
                         ogs_expect(r == OGS_OK);
                         ogs_assert(r != OGS_ERROR);
                     } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {

@@ -29,6 +29,10 @@ extern "C" {
 void smf_trigger_session_release(smf_sess_t *sess,
     ogs_sbi_stream_t *stream, int pfcp_trigger);
 
+/* PANIC (notes/adr/0010): the follow-up of a UDM registration not sent */
+void smf_trigger_uecm_skipped(smf_sess_t *sess,
+    ogs_sbi_stream_t *stream, int state);
+
 #ifdef __cplusplus
 }
 #endif

@@ -15,9 +15,13 @@
 # down; configs/meson.build lists them): no SCP, the clients point at the NRF, and the test app starts the separate
 # AUSF, UDM and UDR, because the second box runs only with no NRF.
 #
+# With BOX_NO_UDM_REGISTRATION=1 in the environment of meson setup, the box section also sets no_udm_registration
+# (notes/adr/0010), to run the suites with the AMF+SMF box not registering with the UDM.
+#
 # Fails, and so fails the set-up, if the stock config no longer has the expected form.
 #
 # Use: box-test-config.py [--keep-nrf] <stock config> <output>
+import os
 import re
 import sys
 
@@ -60,6 +64,8 @@ def main(src, dst, keep_nrf):
         sys.exit(f'{src}: already has a box section')
 
     text += '\n# PANIC: the boxes with technique T2 (notes/adr/0006)\nbox:\n  sbi_in_process: true\n'
+    if os.environ.get('BOX_NO_UDM_REGISTRATION') == '1':
+        text += '  no_udm_registration: true\n'
 
     with open(dst, 'w') as f:
         f.write(text)

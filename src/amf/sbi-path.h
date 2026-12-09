@@ -89,6 +89,10 @@ int amf_ue_sbi_discover_and_send(
         ogs_sbi_discovery_option_t *discovery_option,
         ogs_sbi_request_t *(*build)(amf_ue_t *amf_ue, void *data),
         amf_ue_t *amf_ue, int state, void *data);
+/* PANIC (notes/adr/0010): the UDM registration, or what follows it */
+int amf_ue_sbi_udm_register(amf_ue_t *amf_ue);
+/* PANIC (notes/adr/0010): what follows the UDM deregistration */
+int amf_ue_sbi_udm_deregistered(amf_ue_t *amf_ue, int state);
 int amf_sess_sbi_discover_and_send(
         OpenAPI_service_name_e service_name,
         ogs_sbi_discovery_option_t *discovery_option,

@@ -65,6 +65,9 @@ typedef enum {
 
     SMF_EVT_SESSION_RELEASE,
 
+    /* PANIC (notes/adr/0010): no UDM registration, its follow-up */
+    SMF_EVT_UECM_SKIPPED,
+
     SMF_EVT_TOP,
 
 } smf_event_e;
