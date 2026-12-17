@@ -1200,6 +1200,26 @@ void gmm_state_registered(ogs_fsm_t *s, amf_event_t *e)
                      * 10.Deregistration accept
                      * 11.Signalling Connecion Release
                      */
+                    /*
+                     * PANIC (notes/adr/0011): a deregistration by the UE, or
+                     * one with no state, runs its chain in
+                     * gmm_state_de_registered (gmm_handle_deregistration_request
+                     * is always followed by that state, and nsmf-handler.c
+                     * starts the chain only there), so this answer belongs to
+                     * a deregistration that a new registration overtook.
+                     * Ignored, as the SDM subscription's DELETE answer is here
+                     * (#4209): going on would clear the new registration's
+                     * confirmation and delete its AM policy, whose answer then
+                     * aborts in this state. With no_udm_registration the
+                     * removal at the AUSF is the chain's first request, so its
+                     * answer can arrive after the new registration.
+                     */
+                    if (state == AMF_RELEASE_SM_CONTEXT_NO_STATE ||
+                        state == AMF_UE_INITIATED_DE_REGISTERED) {
+                        ogs_error("[%s] Ignore SBI message", amf_ue->suci);
+                        break;
+                    }
+
                     CLEAR_5G_AKA_CONFIRMATION(amf_ue);
 
                     if (state == AMF_RELEASE_SM_CONTEXT_NO_STATE ||

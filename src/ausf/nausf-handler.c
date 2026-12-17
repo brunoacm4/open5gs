@@ -126,6 +126,9 @@ bool ausf_nausf_auth_handle_authenticate_delete(ausf_ue_t *ausf_ue,
     ogs_assert(stream);
     ogs_assert(recvmsg);
 
+    /* PANIC (notes/adr/0011): no new authentication runs in this context */
+    ausf_ue->removing = true;
+
     r = ausf_sbi_discover_and_send(
             OpenAPI_service_name_nudm_ueau, NULL,
             ausf_nudm_ueau_build_auth_removal_ind,

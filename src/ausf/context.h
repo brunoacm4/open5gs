@@ -74,6 +74,14 @@ struct ausf_ue_s {
     } auth_event;
     OpenAPI_auth_result_e auth_result;
 
+    /*
+     * PANIC (notes/adr/0011): set when the AUSF accepts the removal of the
+     * authentication result. A new authentication of the same SUCI or SUPI
+     * then gets a new context, instead of this one, which the UDM's answer to
+     * the removal frees.
+     */
+    bool removing;
+
     uint8_t rand[OGS_RAND_LEN];
     uint8_t xres_star[OGS_MAX_RES_LEN];
     uint8_t hxres_star[OGS_MAX_RES_LEN];

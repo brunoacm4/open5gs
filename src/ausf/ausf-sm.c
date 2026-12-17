@@ -142,7 +142,13 @@ void ausf_state_operational(ogs_fsm_t *s, ausf_event_t *e)
                     strlen(message.AuthenticationInfo->supi_or_suci)) {
                     ausf_ue = ausf_ue_find_by_suci_or_supi(
                             message.AuthenticationInfo->supi_or_suci);
-                    if (!ausf_ue) {
+                    /*
+                     * PANIC (notes/adr/0011): a context whose removal is in
+                     * flight is freed by the UDM's answer to it, so a new
+                     * authentication gets its own; the hash tables keep the
+                     * newer one (ogs_hash_unset_if_owner).
+                     */
+                    if (!ausf_ue || ausf_ue->removing) {
                         ausf_ue = ausf_ue_add(
                                 message.AuthenticationInfo->supi_or_suci);
                     }
